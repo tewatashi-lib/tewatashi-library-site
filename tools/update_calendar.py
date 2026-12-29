@@ -34,6 +34,49 @@ KNOWN = ["彩り文字体験会", "こころのほけんしつ", "本好きた�
 NAMED = re.compile(r"[(（][^()（）]*(?:さま|様|さん)[^()（）]*[)）]")
 CLOCK = re.compile(r"(\d{1,2}):(\d{2})\s*[-〜~]\s*(\d{1,2}):(\d{2})")
 
+# 「説明」欄の「イベント時間：14:15〜15:45」と「貸出時間：10:30〜13:30」。サイトの紹介文には出さない
+_T = r"(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分)?)"
+OPENLY = re.compile(r"^[ \t・]*公開[ \t]*:[ \t]*(.*)$", re.M)  # 「公開：する」。ほかの言葉なら、公開しない
+STATUS = re.compile(r"^[ \t・]*空き[ \t]*:[ \t]*(.*)$", re.M)
+TODAY = re.compile(r"^[ \t・]*この日のお知らせ[ \t]*[:：][ \t]*(.*)$", re.M)
+NAMELESS = re.compile(r"\s*(?:個人)?(?:貸切|貸し切り|貸出|仮予約)\s*")  # 会の名前ではないので、「公開：する」でも出さない
+LABELED = re.compile(rf"^[ \t・]*(イベント時間|貸出時間)[ \t:]*{_T}\s*(?:[-〜~ー–]|から)\s*{_T}.*$", re.M)
+
+
+def labeled_times(note):
+    """「説明」欄に書いた時間を {"イベント時間": [分, 分]} の形で返す"""
+    out = {}
+    for m in LABELED.finditer(unicodedata.normalize("NFKC", note)):
+        name, h1, a1, b1, h2, a2, b2 = m.groups()
+        span = [int(h1) * 60 + int(a1 or b1 or 0), int(h2) * 60 + int(a2 or b2 or 0)]
+        if span[0] < span[1] <= 1440:
+            out[name] = span
+    return out
+
+
+def read_note(note):
+    """「説明」欄を、サイトの設定になる行と、紹介文に分ける。設定の行は、紹介文にも、つぎの回にも残さない"""
+    flat = unicodedata.normalize("NFKC", note)
+    openly = OPENLY.search(flat)
+    out = {"times": labeled_times(note), "public": None, "status": None, "today": ""}
+    settings = [LABELED]
+    if openly:  # 新しい書き方のとき
+        settings += [OPENLY, STATUS, TODAY]
+        out["public"] = bool(re.fullmatch(r"する|はい|ok|可", openly.group(1).strip(), re.I))
+        status = STATUS.search(flat)
+        if status:
+            out["status"] = next((s for s in ("満席", "残りわずか") if status.group(1).strip() == s), "")
+        today = TODAY.search(note)
+        out["today"] = today.group(1).strip() if today else ""
+    lines = [x for x in note.splitlines() if not any(s.match(unicodedata.normalize("NFKC", x)) for s in settings)]
+    out["note"] = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return out
+
+
+def is_event(e):
+    """名前と説明を出してよい予定か。「公開」の行があれば、【イベント】の印より先に見る"""
+    return bool(MARK.match(e["title"])) if e["public"] is None else e["public"]
+
 
 def parse_time(params, value):
     """日本時間の日時と、終日かどうかを返す"""
@@ -91,7 +134,7 @@ def read_events(ics):
             "end": end,
             "all_day": all_day,
             "title": re.sub(r"\\(.)", r"\1", title),
-            "note": plain((get("DESCRIPTION") or ("", ""))[1]),
+            **read_note(plain((get("DESCRIPTION") or ("", ""))[1])),
             "rrule": (get("RRULE") or ("", ""))[1],
             "replaces": parse_time(*get("RECURRENCE-ID"))[0] if get("RECURRENCE-ID") else None,
             "exdates": [parse_time(p, v)[0] for n, p, vs in props if n == "EXDATE" for v in vs.split(",")],
@@ -122,22 +165,22 @@ def expand(events, first, last):
                 yield {**e, "start": s, "end": s + length}
 
 
-def public_title(title):
-    marked = bool(MARK.match(title))
+def public_title(title, marked=None):
+    marked = bool(MARK.match(title)) if marked is None else marked
     title = MARK.sub("", title)
     title = NAMED.sub("", title)
     title = CLOCK.sub("", title)
     title = re.sub(r"イベント時間|^\s*\d{1,2}\s*-\s*\d{1,2}時|午前中$|午後$", "", title)
     title = re.sub(r"[(（]\s*[)）]", "", title)
     title = re.sub(r"\s+", " ", title).strip(" 　・、")
-    return None if not title or (PRIVATE.search(title) and not marked) else title
+    return None if not title or NAMELESS.fullmatch(title) or (PRIVATE.search(title) and not marked) else title
 
 
 def past_notes(events):
     """会の名前ごとに、「説明」欄が書いてある回を古い順に並べる"""
     notes = {}
     for e in sorted(events, key=lambda e: e["start"]):
-        title = MARK.match(e["title"]) and public_title(e["title"])
+        title = is_event(e) and public_title(e["title"], True)
         if title and e["note"] and not e["cancelled"]:
             notes.setdefault(same_name(title), []).append((e["start"], e["note"]))
     return notes
@@ -145,7 +188,7 @@ def past_notes(events):
 
 def note_for(e, title, notes):
     """説明が空なら、同じ会の前の回の説明を使う。前になければ、いちばん近い先の回のもの"""
-    if MARK.match(e["title"]) and e["note"]:
+    if is_event(e) and e["note"]:
         return e["note"]
     written = notes.get(same_name(title), [])
     before = [note for start, note in written if start <= e["start"]]
@@ -174,6 +217,15 @@ def build(ics, today, known=()):
         lo, hi = datetime.combine(d, time()), datetime.combine(d + timedelta(days=1), time())
         todays = sorted((e for e in items if e["start"] < hi and e["end"] > lo), key=lambda e: (e["start"], e["title"]))
         minutes = lambda e: [max(0, int((e["start"] - lo).total_seconds() // 60)), min(1440, int((e["end"] - lo).total_seconds() // 60))]
+
+        # 場所を使う時間。「貸出時間」が書いてあれば、予定の枠より広いほうに合わせる
+        def used(e):
+            a, b = minutes(e)
+            lent = e["times"].get("貸出時間")
+            if not lent:
+                return [a, b]
+            return lent if e["all_day"] else [min(a, lent[0]), max(b, lent[1])]
+
         closed = any(CLOSED.search(e["title"]) for e in todays)
         hours = [minutes(e) for e in todays if OPEN.search(e["title"]) and not CLOSED.search(e["title"])]
         rentals = [e for e in todays if not (CLOSED.search(e["title"]) or OPEN.search(e["title"]) or HIDDEN.search(e["title"]))]
@@ -187,29 +239,32 @@ def build(ics, today, known=()):
             ("hold", [e for e in rentals if HOLD.search(e["title"])]),
         ):
             if group:
-                day[key] = merge(minutes(e) for e in group)
+                day[key] = merge(used(e) for e in group)
         shown = []
-        others = []
         for e in rentals:
-            title = public_title(e["title"])
+            title = None if e["public"] is False else public_title(e["title"], is_event(e))
             usual = (hours or closed) and title and any(k in same_name(title) for k in known)
-            if not title or not (MARK.match(e["title"]) or usual):
-                others.append(e)
+            if not title or not (is_event(e) or usual):
                 continue
             clock = CLOCK.search(e["title"])
             span = None if e["all_day"] else minutes(e)
             if clock:
                 a, b, c, f = map(int, clock.groups())
                 span = [a * 60 + b, c * 60 + f]
+            if e["public"] and (not e["all_day"] or "貸出時間" in e["times"]):
+                span = used(e)
+            span = e["times"].get("イベント時間", span)
             event = {"title": title, "time": span}
+            if e["public"]:
+                event["managed"] = True
+                if e["status"] is not None:
+                    event["status"] = e["status"]
+                if e["today"]:
+                    event["today"] = e["today"]
             note = note_for(e, title, notes)
             if note:
                 event["note"] = note
             shown.append(event)
-        # イベントのほかの予約。トップのカレンダーで、青い本になる
-        rent = merge(minutes(e) for e in others if not HOLD.search(e["title"]))
-        if rent:
-            day["rent"] = rent
         if shown:
             day["events"] = shown
         days[d.isoformat()] = day

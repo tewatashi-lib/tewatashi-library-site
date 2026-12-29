@@ -59,7 +59,7 @@
   };
 
   const booksOf = (day) => [
-    ...(day?.busy || []).map((time) => [time, 'vac-busy']),
+    ...(day?.busy || []).map((time) => [time, wholeDay(time) ? 'vac-hold' : 'vac-busy']),
     ...(day?.hold || []).map((time) => [time, 'vac-hold']),
   ];
 
@@ -117,7 +117,7 @@
     };
     const times = [...(day.busy || []).map((x) => [x, 'busy']), ...(day.hold || []).map((x) => [x, 'hold'])]
       .sort((a, b) => a[0][0] - b[0][0])
-      .map(([x, kind]) => row(`is-${kind}`, wholeDay(x) ? '時間は確認中' : span(x), '', kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : '予約あり'));
+      .map(([x, kind]) => row(`is-${wholeDay(x) ? 'hold' : kind}`, wholeDay(x) ? '時間は確認中' : span(x), '', kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : '予約あり'));
     const yen = (n) => `${n.toLocaleString('ja-JP')}円`;
     const prices = day.closed
       ? [row('', '図書館が臨時でお休みの日です。借りられるかは、お問い合わせください。')]

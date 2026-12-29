@@ -79,8 +79,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
       const theDay = infoOf(e.title)?.dates?.[iso(x)];
       return {
         title: e.title,
-        time: theDay?.time || (e.time ? span(e.time) : '時間はお問い合わせください'),
-        status: theDay?.status,
+        time: e.time ? span(e.time) : theDay?.time || '時間はお問い合わせください',
+        status: e.status ?? theDay?.status,
+        today: e.today, // この日のお知らせ
         note: e.note,
         text: '',
       };
@@ -229,7 +230,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
     const info = infoOf(event.title) || {};
     const post = postOf(event);
     const blocks = [
-      ...(info.dates?.[iso(x)]?.blocks || []),
+      ...(event.today ? [{ type: 'note', text: event.today }] : info.dates?.[iso(x)]?.blocks || []),
       ...(post.written ? post.blocks : [
         { type: 'text', text: event.text || 'くわしい内容は、いま準備しています。' },
         { type: 'text', text: '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。' },
@@ -340,19 +341,6 @@ ${hallOf(x)}${postBody(x, n)}`);
         const time = minutesOf(e.time);
         return time ? [time, 'vac-busy'] : [hoursOf(x), 'vac-hold'];
       });
-    // イベントのほかに入っている予約。イベントの分は、取りこむときに rent から外してある
-    const bookingsOf = (x) => {
-      const events = eventsOf(x).map((e) => minutesOf(e.time));
-      const isEvent = ([a, b]) => events.some((t) => (t ? a < t[1] && b > t[0] : a === 0 && b === 1440));
-      const day = calendar[iso(x)];
-      return [
-        ...(day?.rent || []).map((time) => ({ time, name: '予約あり' })),
-        ...(day?.hold || []).filter((time) => !isEvent(time)).map((time) => ({ time, name: '仮予約' })),
-      ]
-        .sort((p, q) => p.time[0] - q.time[0])
-        .map((b) => ({ ...b, when: b.time[0] === 0 && b.time[1] === 1440 ? '時間は確認中' : span(b.time) }));
-    };
-    const shelfOf = (x) => [...bookingsOf(x).map((b) => [b.time, 'vac-rent']), ...booksOf(x)];
     const firstOpen = (from, to) => {
       for (let x = Math.max(from, today); x <= to; x += DAY) if (isOpen(x)) return x;
       return null;
@@ -380,8 +368,8 @@ ${hallOf(x)}${postBody(x, n)}`);
         dayOf: (x) => ({
           library: isOpen(x),
           tag: isOpen(x) ? '開館' : '',
-          books: shelfOf(x),
-          label: `${fullLabel(x)} ${x < today ? '終わった日' : [isOpen(x) ? `開館 ${span(hoursOf(x))}` : 'お休み', ...eventsOf(x).map((e) => e.title), ...bookingsOf(x).map((b) => `${b.name} ${b.when}`)].join('。')}`,
+          books: booksOf(x),
+          label: `${fullLabel(x)} ${x < today ? '終わった日' : [isOpen(x) ? `開館 ${span(hoursOf(x))}` : 'お休み', ...eventsOf(x).map((e) => e.title)].join('。')}`,
         }),
         onPick: (x) => {
           picked = x;
@@ -399,7 +387,7 @@ ${hallOf(x)}${postBody(x, n)}`);
 
       const big = el('div', 'vac-big');
       big.setAttribute('aria-hidden', 'true');
-      const books = shelf(shelfOf(x));
+      const books = shelf(booksOf(x));
       if (open) books.prepend(place(el('span', 'vac-hours'), ...hoursOf(x)));
       big.append(books, board(120));
 
@@ -428,11 +416,6 @@ ${hallOf(x)}${postBody(x, n)}`);
         if (e.status) line.className = 'is-busy';
         return line;
       });
-      const bookings = bookingsOf(x).map((b) => {
-        const line = row(b.when, '', b.name);
-        line.className = 'is-rent';
-        return line;
-      });
       const more = el('a', 'btn', open ? '本の借り方・返し方' : '空いている日を見る');
       more.href = open ? 'borrow.html' : 'rental.html#vacancy';
       $('open-detail').replaceChildren(
@@ -442,7 +425,6 @@ ${hallOf(x)}${postBody(x, n)}`);
           ? rows('図書館', [row(span(hoursOf(x)), '入館も、本を借りるのも無料です'), ...(welcomeOf(x) ? [el('p', 'vac-welcome', WELCOME)] : [])])
           : rows('つぎに開くのは', [row(nextOpen(x + DAY))]),
         ...(events.length ? [rows('イベント', events)] : []),
-        ...(bookings.length ? [rows('てわたしを借りる予約', bookings)] : []),
         ...(open ? [] : [el('p', 'm-0', 'お休みの日も、てわたしを借りられます。ご相談ください。')]),
         more,
       );
@@ -494,9 +476,14 @@ ${hallOf(x)}${postBody(x, n)}`);
   const eventButton = (x, e, n) =>
     `<button type="button" class="ev-open" aria-haspopup="dialog" data-day="${x}" data-n="${n}"><b>${esc(e.title)}</b><span>${esc(e.time)}${e.status ? `<em>${esc(e.status)}</em>` : ''}</span></button>`;
 
+  // 棚板に書くイベントの時間。「14時15分〜15時45分」を「14:15〜15:45」に縮める
+  const timeHtml = (time) => {
+    const t = time.match(/^(\d+)時(?:(\d+)分)?〜(\d+)時(?:(\d+)分)?/);
+    return t ? `<i>${t[1]}:${(t[2] || '0').padStart(2, '0')}〜</i><i>${t[3]}:${(t[4] || '0').padStart(2, '0')}</i>` : '<i>時間は</i><i>確認中</i>';
+  };
   const bookHtml = (b) => `
-<li class="${b.cls}"><button type="button" class="spn" aria-haspopup="dialog" data-day="${b.x}" aria-label="${esc(`${b.full} ${[b.label, ...b.list.map((e) => e.title)].join('、')}`)}">
-<span class="title">${b.titles.map((t) => `<span>${t.split(/(\d+)/).map((c, k) => (k % 2 ? `<span class="tcy">${c}</span>` : esc(c))).join('')}</span>`).join('')}</span><span class="call"><b>${b.m}/${b.d}</b>${b.w}</span></button></li>`;
+<li class="${b.cls}"><button type="button" class="spn" aria-haspopup="dialog" data-day="${b.x}" aria-label="${esc(`${b.full} ${[b.label, ...b.list.map((e) => `${e.title} ${e.time}`)].join('、')}`)}">
+<span class="title">${b.titles.map((t) => `<span>${t.split(/(\d+)/).map((c, k) => (k % 2 ? `<span class="tcy">${c}</span>` : esc(c))).join('')}</span>`).join('')}</span><span class="call"><span class="call-day"><b>${b.m}/${b.d}</b>${b.w}</span>${b.list.slice(0, 2).map((e) => `<small>${timeHtml(e.time)}</small>`).join('')}</span></button></li>`;
 
   const render = () => {
     const books = booksOf(week);
