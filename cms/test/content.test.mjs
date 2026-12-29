@@ -177,6 +177,10 @@ test('カレンダーの説明：管理画面が書いたものを、サイト�
   const MUSE = '公開：する\nイベント時間：11:00〜12:00\n貸出時間：10:00〜12:00\n空き：あり\n\n誰でも参加できます。お気軽にどうぞ。\n\n参加費：1,000円\n定員：15名ほど\n\n申し込みは、DMからお願いします。\n申し込み：https://www.instagram.com/x'
   const HTML = '<p>公開：する</p>空き：満席<br>この日のお知らせ：冬の&amp;本<br><br><b>■持ちもの</b><ul><li>本</li><li><a href="https://example.com/?a=1&amp;b=2">くわしく</a></li></ul>'
   for (const text of [MUSE, HTML, '', '公開: しない', '公開：OK\r\n空き:残りわずか\r\n\r\n\r\n\r\n文章', 'ただのメモ\n空き：満席だった']) if (!/だった/.test(text)) same(text)
+  for (const line of ['①10:00〜10:40 ②10:50〜11:30', '10:00〜10:40、10:50〜11:30', '１回目 10時〜10時40分 ／ ２回目 10時50分〜11時30分']) {
+    const twice = `公開：する\nイベント時間：${line}\n貸出時間：9:50〜11:50\n\n文章`
+    same(twice); assert.deepEqual(read(twice).times, { イベント時間: [600, 690], 貸出時間: [590, 710] }); assert.match(read(twice).note, /イベント時間/)
+  }
   assert.equal(readDescription(HTML).body, '■持ちもの\n\n・本\n・くわしく：https://example.com/?a=1&b=2')
 
   // ミューズの文章を管理画面で開いて、そのまま書いても、中身が変わらない

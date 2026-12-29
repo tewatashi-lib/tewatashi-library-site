@@ -109,7 +109,13 @@ ${coverHtml(n.image)}
   // 「公開：」「空き：」などの、サイトの設定になる行（tools/update_calendar.py と同じ）
   const T = '\\d{1,2}(?::\\d{2}|時(?:\\d{1,2}分)?)';
   const SETTING = new RegExp(`^[ \\t・]*(?:(公開|空き|この日のお知らせ)[ \\t]*:|(イベント時間|貸出時間)[ \\t:]*${T}\\s*(?:[-〜~ー–]|から)\\s*${T})`);
-  const settingOf = (line) => { const m = SETTING.exec(line.normalize('NFKC')); return m && (m[1] || m[2]); };
+  const SPAN = new RegExp(`${T}\\s*(?:[-〜~ー–]|から)\\s*${T}`, 'g');
+  const settingOf = (line) => {
+    const m = SETTING.exec(line.normalize('NFKC'));
+    // 1日に何回かある会の「イベント時間：10:00〜10:40、10:50〜11:30」は、紹介文にも残す
+    if (m?.[2] === 'イベント時間' && line.normalize('NFKC').match(SPAN).length > 1) return null;
+    return m && (m[1] || m[2]);
+  };
   const bare = (text) => text
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) => (url.includes(label) ? url : `${label}（${url}）`))

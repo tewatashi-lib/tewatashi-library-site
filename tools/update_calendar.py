@@ -42,6 +42,25 @@ TODAY = re.compile(r"^[ \t・]*この日のお知らせ[ \t]*[:：][ \t]*(.*)$",
 NAMELESS = re.compile(r"\s*(?:個人)?(?:貸切|貸し切り|貸出|仮予約)\s*")  # 会の名前ではないので、「公開：する」でも出さない
 LABELED = re.compile(rf"^[ \t・]*(イベント時間|貸出時間)[ \t:]*{_T}\s*(?:[-〜~ー–]|から)\s*{_T}.*$", re.M)
 
+# 1日に何回かある会の「イベント時間：①10:00〜10:40 ②10:50〜11:30」。紹介文にも残す（js/post.js の settingOf と同じ）
+SPAN = re.compile(rf"{_T}\s*(?:[-〜~ー–]|から)\s*{_T}")
+
+
+def flat_line(line):
+    """全角と半角をそろえる。①は「1」になって時刻とくっつくので、先に外す"""
+    return unicodedata.normalize("NFKC", re.sub(r"[\u2460-\u2473]", " ", line))
+
+
+def many_times(line):
+    """2回分より多い「イベント時間」の行なら、はじめの回の始まりから、終わりの回の終わりまで"""
+    line = flat_line(line)
+    if not re.match(r"[ \t・]*イベント時間[ \t:]", line):
+        return None
+    spans = [[int(h1) * 60 + int(a1 or b1 or 0), int(h2) * 60 + int(a2 or b2 or 0)] for h1, a1, b1, h2, a2, b2 in SPAN.findall(line)]
+    if len(spans) < 2 or any(not a < b <= 1440 for a, b in spans):
+        return None
+    return [min(a for a, _ in spans), max(b for _, b in spans)]
+
 
 def labeled_times(note):
     """「説明」欄に書いた時間を {"イベント時間": [分, 分]} の形で返す"""
@@ -51,6 +70,9 @@ def labeled_times(note):
         span = [int(h1) * 60 + int(a1 or b1 or 0), int(h2) * 60 + int(a2 or b2 or 0)]
         if span[0] < span[1] <= 1440:
             out[name] = span
+    for line in note.splitlines():
+        if many_times(line):
+            out["イベント時間"] = many_times(line)
     return out
 
 
@@ -68,7 +90,7 @@ def read_note(note):
             out["status"] = next((s for s in ("満席", "残りわずか") if status.group(1).strip() == s), "")
         today = TODAY.search(note)
         out["today"] = today.group(1).strip() if today else ""
-    lines = [x for x in note.splitlines() if not any(s.match(unicodedata.normalize("NFKC", x)) for s in settings)]
+    lines = [x for x in note.splitlines() if many_times(x) or not any(s.match(unicodedata.normalize("NFKC", x)) for s in settings)]
     out["note"] = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     return out
 
