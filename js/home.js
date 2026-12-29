@@ -1,5 +1,5 @@
 // トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、最近のてわたし。ページにないものは飛ばす
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const { esc, outside, blocksHtml, newsRow } = window.TEWATASHI_POST; // js/post.js
 
 // ---- 映像：見えているあいだだけ、音なしで流す。動きを減らす設定の人には自動で流さない
 (() => {
@@ -22,25 +22,19 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
   ).observe(film);
 })();
 
-// ---- 最近のてわたし：縦書きの目次。年月は漢数字にする
-(() => {
-  const kan = (n) => String(n).replace(/\d/g, (d) => '〇一二三四五六七八九'[d]);
-  const when = (d) => {
-    const [y, m] = d.split('-').map(Number);
-    return `${kan(y)}年${m < 10 ? kan(m) : `十${m > 10 ? kan(m - 10) : ''}`}月`;
-  };
-  // 縦書きの中の1〜2けたの数字は、横に寝かせず立てる
-  const tate = (s) => esc(s).replace(/(^|[^\d#])(\d{1,2})(?![\d;])/g, '$1<span class="toc-num">$2</span>');
-  document.querySelector('#news-list').innerHTML = window.TEWATASHI.news
-    .map(
-      (n) => `
-<li><a href="${esc(n.url)}" target="_blank" rel="noopener"><span class="toc-text"><span class="toc-title">${tate(n.title)}</span><span class="toc-sub">${tate(n.text)}</span></span>${n.date ? `<span class="toc-date">${when(n.date)}</span>` : ''}</a></li>`,
-    )
-    .join('');
-})();
+// ---- 最近のてわたし。管理画面で公開したもの（js/cms-data.js）を出す。まだないあいだは、js/data.js のもの
+const NEWS_MAX = 4; // 目次に並べる数。全部は news.html に並ぶ
+const showNews = () => {
+  const news = window.TEWATASHI_CMS?.news || window.TEWATASHI.news;
+  document.querySelector('#news-list').innerHTML = news.slice(0, NEWS_MAX).map(newsRow).join('');
+};
 
 // ---- 開館日の本棚
-(() => {
+let drawn; // 出し直すときに、前の「押したとき」の仕事を外す
+const showShelf = () => {
+  drawn?.abort();
+  drawn = new AbortController();
+  const { signal } = drawn;
   const data = window.TEWATASHI;
   const WEEK = '日月火水木金土';
   const DAY = 864e5;
@@ -70,9 +64,28 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
   const clock = (m) => `${Math.floor(m / 60)}時${m % 60 ? `${m % 60}分` : ''}`;
   const span = ([a, b]) => `${clock(a)}〜${clock(b)}`;
   // イベントの紹介（js/event-data.js）を、予定名から探す
-  const infoOf = (title) => {
+  const fileInfoOf = (title) => {
     const name = title.replace(/（/g, '(').replace(/）/g, ')');
     return (window.TEWATASHI_EVENTS || []).find((e) => name.includes(e.match));
+  };
+  // 管理画面で書いた紹介（js/cms-data.js）があれば、そちらを使う。日にち・時間・名前は、カレンダーのまま。
+  // names は同じ会かどうかを比べる名前、base は js/event-data.js の match
+  const sameName = (title) => title.normalize('NFKC').toLowerCase().replace(/第\d+回|vol\.?\s*\d+|\s+/g, '');
+  const cmsEvents = window.TEWATASHI_CMS?.events || [];
+  const merged = new Map();
+  const infoOf = (title) => {
+    const file = fileInfoOf(title);
+    const own = cmsEvents.find((e) => e.names.includes(sameName(title))) || (file && cmsEvents.find((e) => e.base === file.match));
+    if (!own) return file;
+    if (!merged.has(own)) {
+      const dates = {};
+      Object.entries(file?.dates || {}).forEach(([day, d]) => d.time && (dates[day] = { time: d.time }));
+      Object.entries(own.days).forEach(([day, d]) => {
+        dates[day] = { ...dates[day], status: d.status, blocks: d.blocks || [] };
+      });
+      merged.set(own, { ...file, match: own.id, person: own.person, tone: own.tone, dates, own: own.blocks.length ? own : null });
+    }
+    return merged.get(own);
   };
   const eventsOf = (x) => [
     ...(calendar[iso(x)]?.events || []).map((e) => {
@@ -82,6 +95,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
         time: e.time ? span(e.time) : theDay?.time || '時間はお問い合わせください',
         status: e.status ?? theDay?.status,
         today: e.today, // この日のお知らせ
+        managed: e.managed, // 「公開：する」で書いた予定。管理画面より、カレンダーの説明を先に使う
         note: e.note,
         text: '',
       };
@@ -144,13 +158,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
   // 春は3〜5月、夏は6〜8月、秋は9〜11月、冬は12〜2月
   const seasonOf = (x) => ['winter', 'spring', 'summer', 'autumn'][Math.floor((month(x) % 12) / 3)];
   const toneOf = (x) => tones[keyOf(x)] || 'plain';
-  const personHtml = (x, n = 0) => {
+  const personOf = (x, n = 0) => {
     const people = PEOPLE[toneOf(x)];
     const title = eventsOf(x)[n]?.title;
     const daily = people[(x / DAY + n) % people.length];
     const name = (title && infoOf(title)?.person) || (daily === 'season' ? seasonOf(x) : daily);
-    return `<img class="person" src="assets/images/person-${esc(name)}.webp" alt="">`;
+    return name;
   };
+  const personHtml = (x, n) => `<img class="person" src="assets/images/person-${esc(personOf(x, n))}.webp" alt="">`;
 
   // イベントのある日も、参加しない人が入りにくくならないように、開館日にはかならず添える
   const WELCOME = 'イベントに参加しなくても、いつもどおり入れます。本を\u2060読むだけでも、どうぞ。'; // \u2060 は、ここで改行させない印
@@ -158,26 +173,6 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
   // ---- イベントの紹介。ブロックを上から順に並べて、記事にする
   const sheet = $('event-sheet');
-  // Instagramに飛ぶリンクには、カメラのマークを付ける
-  const INSTA = /^https?:\/\/(www\.)?(instagram\.com|ig\.me)\//;
-  const MARK = '<svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>';
-  const outside = (url, label, cls = '') =>
-    `<a${cls && ` class="${cls}"`} href="${esc(url)}" target="_blank" rel="noopener">${INSTA.test(url) ? MARK : ''}${esc(label)}</a>`;
-  // 文章の中の **太字** と [リンク](https://…)
-  const rich = (text) =>
-    esc(text)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  const BLOCK = {
-    text: (b) => `<p>${rich(b.text).replace(/\n/g, '<br>')}</p>`,
-    h: (b) => `<h3>${esc(b.text)}</h3>`,
-    list: (b) => `<ul>${b.items.map((t) => `<li>${rich(t)}</li>`).join('')}</ul>`,
-    facts: (b) => `<dl>${b.items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${rich(v)}</dd></div>`).join('')}</dl>`,
-    note: (b) => `<p class="post-note">${rich(b.text)}</p>`,
-    image: (b) =>
-      `<figure><img src="${esc(b.src)}" alt="${esc(b.alt || '')}">${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`,
-  };
-
   // カレンダーの「説明」欄の文章を、ブロックとボタンに分ける
   const readNote = (note) => {
     const blocks = [];
@@ -215,16 +210,27 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
   // イベントの紹介の中身。オーナーがカレンダーの「説明」欄に書いたものがあれば、それを使う
   const postOf = (event) => {
     const info = infoOf(event.title);
+    const ask = [{ label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }];
+    if (info?.own && !(event.managed && event.note)) return { written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
     const note = event.note ? readNote(event.note) : null;
     return {
       written: Boolean(note || info?.blocks),
       blocks: note?.blocks || info?.blocks || [],
-      buttons: note?.buttons.length ? note.buttons : info?.contact ? [info.contact] : [{ label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }],
+      buttons: note?.buttons.length ? note.buttons : info?.contact ? [info.contact] : ask,
       source: note ? null : info?.source,
     };
   };
 
   // 紹介の本文
+  // 同じイベントの、ほかの日
+  const othersOf = (x, event) => {
+    const info = infoOf(event.title) || {};
+    return allDays.flatMap((day) =>
+      eventsOf(day)
+        .map((e, i) => ({ day, i, e }))
+        .filter(({ e }) => day !== x && (info.match ? infoOf(e.title) === info : e.title === event.title)),
+    );
+  };
   const postBody = (x, n) => {
     const event = eventsOf(x)[n];
     const info = infoOf(event.title) || {};
@@ -236,14 +242,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
         { type: 'text', text: '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。' },
       ]),
     ];
-    // 同じイベントの、ほかの日
-    const others = allDays.flatMap((day) =>
-      eventsOf(day)
-        .map((e, i) => ({ day, i, e }))
-        .filter(({ e }) => day !== x && (info.match ? infoOf(e.title) === info : e.title === event.title)),
-    );
+    const others = othersOf(x, event);
     return `
-${blocks.map((b) => BLOCK[b.type]?.(b) || '').join('')}
+${blocksHtml(blocks)}
 <div class="post-foot">${post.buttons.map((b) => outside(b.url, b.label, 'btn')).join('')}</div>
 ${others.length ? `<h3>ほかの日</h3><ul class="post-days">${others.map(({ day, i, e }) => `<li><button type="button" class="ev-link" data-day="${day}" data-n="${i}">${fullLabel(day)}</button>　${esc(e.time)}</li>`).join('')}</ul>` : ''}
 ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(post.source.url, 'Instagramの投稿')}をもとに書きました。<span class="nb">来る前に、最新の投稿も見てください。</span></p>` : ''}`;
@@ -274,6 +275,22 @@ ${hallOf(x)}${postBody(x, n)}`);
     history.replaceState(history.state, '', `#event-${iso(x)}-${n + 1}`);
   };
 
+  // 管理画面（admin/）が、いま出ている内容を知るための入口。サイトでは使わない
+  window.TEWATASHI_PAGE = {
+    sameName,
+    countOf: (x) => eventsOf(x).length,
+    eventOf: (x, n) => {
+      const event = eventsOf(x)[n];
+      const file = fileInfoOf(event.title);
+      const info = infoOf(event.title);
+      return {
+        x, n, day: iso(x), date: fullLabel(x), time: event.time, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
+        managed: Boolean(event.managed), base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
+        post: postOf(event), dates: info?.dates || {}, others: othersOf(x, event).map(({ day, e }) => ({ date: fullLabel(day), time: e.time, name: e.title })),
+      };
+    },
+  };
+
   // 本を押したとき。イベントが1つの日は、その紹介をすぐに開く
   const openDay = (x) => {
     const events = eventsOf(x);
@@ -302,25 +319,25 @@ ${hallOf(x)}${postBody(x, n)}`);
     const x = Number(button.dataset.day);
     if (button.dataset.n) openPost(x, Number(button.dataset.n));
     else openDay(x);
-  });
+  }, { signal });
   // 記事の外側を押しても閉じる
   sheet.addEventListener('click', (e) => {
     if (e.target === sheet) sheet.close();
-  });
+  }, { signal });
   sheet.addEventListener('close', () => {
     if (history.state?.sheet) history.back();
     else if (location.hash.startsWith('#event-')) history.replaceState(null, '', location.pathname + location.search);
-  });
+  }, { signal });
   window.addEventListener('popstate', () => {
     if (sheet.open && !history.state?.sheet) sheet.close();
-  });
-  $('sheet-close').addEventListener('click', () => sheet.close());
+  }, { signal });
+  $('sheet-close').addEventListener('click', () => sheet.close(), { signal });
 
   const openFromHash = () => {
     const link = location.hash.match(/^#event-(\d{4}-\d\d-\d\d)-(\d+)$/);
     if (link) openPost(Date.parse(link[1]), Number(link[2]) - 1);
   };
-  window.addEventListener('hashchange', openFromHash);
+  window.addEventListener('hashchange', openFromHash, { signal });
   openFromHash();
 
   // ---- トップ：1か月の開館日。「てわたしを借りる」の空いている日と同じ本棚（js/month-shelf.js）
@@ -436,8 +453,8 @@ ${hallOf(x)}${postBody(x, n)}`);
       picked = firstOpen(from, lastOf(shown)) ?? from;
       draw();
     };
-    $('open-prev').addEventListener('click', () => move(-1));
-    $('open-next').addEventListener('click', () => move(1));
+    $('open-prev').addEventListener('click', () => move(-1), { signal });
+    $('open-next').addEventListener('click', () => move(1), { signal });
     draw();
   };
 
@@ -504,8 +521,8 @@ ${hallOf(x)}${postBody(x, n)}`);
     week += n;
     render();
   };
-  $('week-prev').addEventListener('click', () => move(-1));
-  $('week-next').addEventListener('click', () => move(1));
+  $('week-prev').addEventListener('click', () => move(-1), { signal });
+  $('week-next').addEventListener('click', () => move(1), { signal });
   render();
 
   // ---- つぎの開館日の時間と、その日のイベント
@@ -540,4 +557,12 @@ ${hallOf(x)}${postBody(x, n)}`);
           .join('')}</ul></section>`,
       )
       .join('') || '<p>いまのところ、決まっているイベントはありません。</p>';
-})();
+};
+
+// 書き出しずみの内容で、すぐに出す。そのあとに公開したものがあれば、出し直す（js/live.js）
+const showAll = () => {
+  showNews();
+  showShelf();
+};
+showAll();
+window.TEWATASHI_LIVE?.then((changed) => changed && showAll());

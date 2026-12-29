@@ -2502,6 +2502,10 @@ a[target='_blank']:not(:has(.insta-mark)):not(.toc-list a)::after,
   font-size: 21px;
   line-height: 1.6;
 }
+.post .post-big {
+  font-size: 27px;
+  line-height: 1.5;
+}
 .post p {
   margin: 0 0 18px;
 }
@@ -3088,6 +3092,189 @@ body:has(.sheet[open]) {
   }
   .open-band b {
     font-size: 22px;
+  }
+}
+
+/* 目次から、記事の一覧へ */
+.toc-all {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  z-index: 1;
+  margin: 76px 0 0;
+}
+.toc-all a {
+  font-weight: 700;
+  text-underline-offset: 6px;
+}
+@media (max-width: 1240px) {
+  .toc-all {
+    grid-row: 3;
+    margin: 0;
+  }
+}
+
+/* ===== 記事の一覧と、記事のページ ===== */
+.arts {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.arts li {
+  border-top: 1px solid #1c1c1a;
+}
+.arts li:last-child {
+  border-bottom: 1px solid #1c1c1a;
+}
+.arts a {
+  display: flex;
+  gap: 32px;
+  padding: 26px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.arts img {
+  flex: none;
+  width: 240px;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.arts-text > * {
+  display: block;
+}
+.arts time {
+  font-size: 14px;
+}
+.arts b {
+  margin: 4px 0 8px;
+  font-size: 22px;
+  line-height: 1.6;
+}
+.arts a[target='_blank']::after {
+  margin: 8px 0 0 auto !important;
+}
+.arts a:hover b {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.arts-next,
+.art-more > p {
+  margin: 36px 0 0;
+  text-align: center;
+}
+.art {
+  width: min(680px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 56px 0 100px;
+}
+.art-back {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.art h1 {
+  margin: 0 0 8px;
+  font-size: clamp(27px, 3.4vw, 36px);
+  line-height: 1.5;
+}
+.art-date {
+  margin: 0 0 24px;
+  font-size: 15px;
+}
+.art-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+/* 表紙がイラストのとき */
+.art-cover.is-person,
+.arts-person {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--c);
+}
+.arts-person {
+  flex: none;
+  align-self: start;
+  width: 240px;
+  aspect-ratio: 3 / 2;
+  border-radius: 4px;
+}
+:is(.art-cover, .arts-person) .person {
+  width: 72%;
+  height: 76%;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+  object-fit: contain;
+}
+:is(.art-cover, .arts-person) .person[src*='whisk'] {
+  object-position: bottom;
+}
+.art .post {
+  max-width: none;
+  padding: 36px 0 0;
+}
+.post figure img {
+  height: auto;
+}
+.post .post-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border: 1px solid #1c1c1a;
+  border-radius: 6px;
+  color: inherit;
+  line-height: 1.7;
+  text-decoration: none;
+}
+.post .post-card:hover {
+  background: #f3f0e6;
+}
+.post .post-card::after {
+  grid-area: 1 / 2;
+  align-self: center;
+}
+.post-card small {
+  grid-area: 2 / 1;
+  font-size: 14px;
+}
+.art-more {
+  width: min(860px, calc(100% - 48px));
+  margin: 0 auto 100px;
+}
+.art-more .heading {
+  margin-bottom: 28px;
+}
+@media (max-width: 860px) {
+  .art {
+    padding: 32px 0 72px;
+  }
+  .arts a {
+    gap: 18px;
+    padding: 20px 0;
+  }
+  .arts-person {
+    width: 116px;
+  }
+  .arts a > img {
+    width: 116px;
+    align-self: start;
+  }
+  .arts b {
+    font-size: 18px;
+  }
+  .arts-text > span {
+    font-size: 15px;
+    line-height: 1.7;
   }
 }
 

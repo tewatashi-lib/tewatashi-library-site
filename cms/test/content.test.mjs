@@ -1,0 +1,163 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cleanBlocks, draftOf, newsId, photosOf, publishedOf, editorBlocks, eventDraftOf, eventId, eventStart, safeUrl, siteBlocks, siteItem } from '../src/content.js'
+import { readAutosave, removeAutosave, writeAutosave } from '../src/autosave.js'
+
+const t = (text, bold) => ({ type: 'text', text, styles: bold ? { bold: true } : {} })
+const link = (href, ...content) => ({ type: 'link', href, content })
+const p = (...content) => ({ type: 'paragraph', content })
+const li = (...content) => ({ type: 'bulletListItem', content })
+const table = (...rows) => ({ type: 'table', content: { type: 'tableContent', rows: rows.map((cells) => ({ cells })) } })
+const BODY = [
+  p(t('はじめ'), t('太字', true), t('\n2行目'), link('https://example.com/a_(b)*?x=1&y=2', t('リンク[1]'))),
+  { type: 'heading', props: { level: 1 }, content: [t('小見出し', true)] }, { type: 'heading', props: { level: 2 }, content: [t('大見出し')] },
+  li(t('ひとつめ')), li(t('ふたつめ', true)), p(), li(t('別のリスト')),
+  table([[t('参加費')], [t('300円'), link('https://example.com/', t('くわしく', true))]], [[], []]),
+  { type: 'notice', content: [t('お休みです')] },
+  { type: 'photo', props: { image: 'P'.repeat(20), caption: ' 本棚 <1> ', w: 800, h: 600 } }, { type: 'photo', props: { image: 'q'.repeat(20), caption: '', w: 0, h: 'x' } },
+  { type: 'card', props: { url: 'https://example.com/a?b=1&c=2', title: '' } }, { type: 'card', props: { url: 'https://example.com/', title: 'ページ "名"' } },
+  p(t('**太字ではない** a*b')), p(t('太字\n\n2段', true)), p(t('<script>alert(1)</script>')),
+]
+const python = (code, input) => execFileSync('python3', ['-c', `import sys, json; sys.path.insert(0, '../tools'); import update_cms as u; d = json.load(sys.stdin); print(json.dumps(${code}, ensure_ascii=False))`], { input: JSON.stringify(input), encoding: 'utf8' })
+
+test('本文：サイトの7種類に変わる', () => {
+  const site = siteBlocks(cleanBlocks(BODY))
+  assert.deepEqual(site.map((b) => b.type), ['text', 'h', 'h', 'list', 'list', 'facts', 'note', 'image', 'image', 'card', 'card', 'text', 'text', 'text'])
+  assert.equal(site[0].text, 'はじめ**太字**\n2行目[リンク［1］](https://example.com/a_%28b%29%2A?x=1&y=2)')
+  assert.deepEqual(site[5].items, [['参加費', '300円**[くわしく](https://example.com/)**']])
+})
+test('仕上がりの確認（JavaScript）と書き出し（Python）が、同じ結果になる', () => {
+  const clean = cleanBlocks(BODY)
+  assert.deepEqual(JSON.parse(python('u.site_blocks(d)', clean)), siteBlocks(clean))
+  // 記事のページ（Python）と、画面（js/post.js）の文章の形
+  const window = {}
+  new Function('window', readFileSync('../js/post.js', 'utf8'))(window)
+  assert.equal(JSON.parse(python('u.blocks_html(d)', siteBlocks(clean))), window.TEWATASHI_POST.blocksHtml(siteBlocks(clean)))
+  for (const d of ['2026-06', '2027-01-08']) assert.equal(JSON.parse(python('u.day_label(d)', d)), window.TEWATASHI_POST.day(d))
+  const urls = ['https://example.com', 'https://example.com/あ', 'http://example.com/', 'javascript:alert(1)', 'https://a b.com/', 'https://user@example.com/', 'https://example.com/"x', '/relative', '', 'https://example.com:8080/a?b#c'].map((u) => [u, safeUrl(u)])
+  for (const [, safe] of urls) if (safe) assert.equal(JSON.parse(python('u.safe_url(d)', safe)), safe)
+  assert.deepEqual(urls.filter(([, safe]) => !safe).map(([u]) => u), ['http://example.com/', 'javascript:alert(1)', 'https://a b.com/', 'https://user@example.com/', '/relative', ''])
+})
+test('書き出しは、あぶないリンクと知らないブロックを捨てる', () => {
+  const evil = [{ type: 'image', props: { url: 'x' } }, { type: 'html', content: [t('x')] }, { type: 'photo', props: { image: '../x' } }, { type: 'photo' }, { type: 'card', props: { url: 'javascript:1' } }, p(link('javascript:alert(1)', t('押す'))), p(link('http://example.com', t('古い'))), null, 'x', table([[t('a')], [t('b')], [t('c')]]), { type: 'table' }, { type: 'paragraph', content: 'x' }]
+  assert.deepEqual(JSON.parse(python('u.site_blocks(d)', evil)), [{ type: 'text', text: '押す' }, { type: 'text', text: '古い' }])
+  assert.deepEqual(siteBlocks(cleanBlocks([p(link('javascript:alert(1)', t('押す')))])), [{ type: 'text', text: '押す' }])
+  assert.throws(() => cleanBlocks([table([[t('a')], [t('b')], [t('c')]])]), /2列/)
+})
+test('保存の前の確かめ', () => {
+  const form = { date: '2026-06', title: ' 題 ', text: 'ひとこと', mode: 'link', url: 'https://example.com/a', cover: 'c'.repeat(20), coverX: 50, coverY: 12.4 }
+  assert.equal(draftOf(form, BODY, true).title, '題')
+  const pub = publishedOf(draftOf(form, BODY, true))
+  assert.equal(pub.bodyJson, '') // 選んでいない本文は出さない
+  assert.ok(!('mode' in pub))
+  assert.deepEqual([pub.cover, pub.coverY], ['c'.repeat(20), 12])
+  assert.deepEqual(photosOf(draftOf(form, BODY, true)), ['c', 'P', 'q'].map((c) => c.repeat(20)))
+  assert.equal(draftOf({ ...form, cover: '../x' }, [], false).cover, '')
+  const drawn = draftOf({ ...form, cover: 'person:tea-time:red' }, [], false)
+  assert.equal(drawn.cover, 'person:tea-time:red'); assert.deepEqual(photosOf(drawn), [])
+  assert.equal(draftOf({ ...form, cover: 'person:tea-time:pink' }, [], false).cover, '')
+  assert.throws(() => draftOf({ ...form, date: '2026-13-01' }, [], false), /日付/)
+  assert.match(newsId('2027-01-08'), /^20270108-[a-z0-9]{6}$/)
+  assert.match(newsId('2026-06'), /^20260601-/)
+  assert.equal(publishedOf(draftOf({ ...form, mode: 'article' }, BODY, true)).url, '')
+  assert.throws(() => draftOf({ ...form, title: ' ' }, [], false), /タイトル/)
+  assert.throws(() => draftOf({ ...form, url: 'http://a.com' }, [], false), /https/)
+  assert.throws(() => draftOf({ ...form, url: '' }, [], true), /アドレス/)
+  assert.throws(() => draftOf({ ...form, mode: 'article' }, [p()], true), /本文/)
+  assert.doesNotThrow(() => draftOf({ ...form, mode: 'article', url: '', text: '' }, [], false))
+})
+test('書きかけの保存', () => {
+  const box = new Map(), store = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) }
+  assert.equal(readAutosave('a', store), null)
+  assert.ok(writeAutosave('a', { form: {}, blocks: [] }, store) && readAutosave('a', store))
+  removeAutosave('a', store); assert.equal(readAutosave('a', store), null)
+  assert.equal(writeAutosave('a', {}, { setItem() { throw new Error('full') } }), false)
+})
+test('書き出し：並び順、記事のページ、写真、失敗したときに前のファイルを残す', async () => {
+  const A = 'a'.repeat(20), B = 'b'.repeat(20)
+  const doc = (id, date, created, extra = {}) => ({ name: `x/published/${id}`, fields: Object.fromEntries([...Object.entries({ kind: 'news', date, title: id, text: 't', url: 'https://example.com/', bodyJson: '', ...extra }).map(([k, v]) => [k, { stringValue: v }]), ['createdAt', { timestampValue: created }], ['showAt', { timestampValue: created }]]) })
+  const body = JSON.stringify([p(t('はじめの"文章"', true)), { type: 'photo', props: { image: A, caption: '絵', w: 3, h: 2 } }, { type: 'photo', props: { image: B, caption: '読めない', w: 3, h: 2 } }])
+  let documents = [doc('old', '2025-01', '2026-01-01T00:00:00Z', { cover: 'person:no-such:red' }), doc('first', '2026-06', '2026-01-01T00:00:00Z', { cover: 'person:tea-time:red' }), doc('bad', '2026-06', '2026-01-01T00:00:00Z', { url: 'javascript:x' }), doc('20260601-second', '2026-06-01', '2026-02-01T00:00:00Z', { title: '題<b>', url: '', bodyJson: body, cover: A })]
+  const asked = []
+  const server = createServer((req, res) => {
+    asked.push(req.url)
+    if (req.url.endsWith(':runQuery')) return req.toArray().then((body) => { const isGone = String(Buffer.concat(body)).includes('"gone"'); return res.writeHead(documents ? 200 : 500).end(JSON.stringify([...(isGone ? [{ name: 'x/gone/g', fields: { at: { timestampValue: '2026-03-01T00:00:00.5Z' } } }] : documents || []).map((document) => ({ document })), { readTime: 'x' }])) })
+    const ok = req.url.endsWith(`/images/${A}`)
+    return res.writeHead(ok ? 200 : 403).end(JSON.stringify(ok ? { fields: { data: { stringValue: '/9j/4AAQ' } } } : {}))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const host = `127.0.0.1:${server.address().port}`, root = mkdtempSync(join(tmpdir(), 'cms-')), out = join(root, 'js/cms-data.js'), page = join(root, 'news/20260601-second.html'), photo = join(root, `assets/news/${A}.jpg`)
+  const run = (h = host, ...args) => new Promise((r) => { const c = spawn('python3', ['../tools/update_cms.py', '--root', root, ...args], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: h }, stdio: 'ignore' }); c.on('close', r) })
+  const news = () => { const window = {}; new Function('window', readFileSync(out, 'utf8'))(window); return window.TEWATASHI_CMS.news }
+  try {
+    assert.equal(await run(), 0)
+    assert.deepEqual(news().map((n) => n.id), ['20260601-second', 'first', 'old'])
+    assert.deepEqual([news()[0].lead, news()[0].image, 'blocks' in news()[0]], ['はじめの"文章"', { src: `assets/news/${A}.jpg`, x: 50, y: 50 }, false])
+    assert.deepEqual([news()[1].image, news()[2].image], [{ person: 'tea-time', tone: 'red' }, undefined])
+    assert.match(readFileSync(out, 'utf8'), /"seen": "2026-03-01T00:00:00.5Z"/) // ここまでは書き出した、というしるし
+    const html = readFileSync(page, 'utf8')
+    // 公開したばかりの記事を画面で作る形（js/post.js）と、書き出したページが同じ
+    const window = {}; new Function('window', readFileSync('../js/post.js', 'utf8'))(window)
+    const made = window.TEWATASHI_POST.articleHtml({ id: 'x', date: '2026-06-01', title: '題<b>', image: news()[0].image, blocks: siteBlocks(JSON.parse(body).slice(0, 2)) })
+    assert.ok(html.includes(made.trim()), made)
+    for (const part of ['<base href="../">', '<title>題&lt;b&gt;｜', 'content="はじめの&quot;文章&quot;"', 'content="article"', '<h1>題&#60;b&#62;</h1>', '2026年6月1日', `<img src="assets/news/${A}.jpg" alt="絵" width="3" height="2">`, 'class="page-art"', 'js/news.js']) assert.ok(html.includes(part), part)
+    assert.doesNotMatch(html, /読めない|news-all|題<b>/)
+    assert.ok(existsSync(photo)); assert.ok(!asked.some((u) => /drafts|editors/.test(u)))
+    const kept = [out, page].map((f) => readFileSync(f, 'utf8'))
+    asked.length = 0; assert.equal(await run(), 0); assert.ok(!asked.some((u) => u.endsWith(A))) // 前に書き出した写真は、読み直さない
+    const all = documents
+    documents = null; assert.notEqual(await run(), 0) // サーバーの失敗
+    assert.notEqual(await run('127.0.0.1:1'), 0) // つながらない
+    documents = []; assert.notEqual(await run(), 0) // 急に0件
+    assert.deepEqual([out, page].map((f) => readFileSync(f, 'utf8')).map((s) => s.replace(/"events": \[[^]*/, '')), kept.map((s) => s.replace(/"events": \[[^]*/, ''))); assert.ok(existsSync(photo))
+    // ニュースが0件でも、イベントの紹介は更新する
+    const event = { name: 'x/published/e1', fields: Object.fromEntries([...Object.entries({ kind: 'event', title: '会', base: '', tone: 'red', person: 'tea-time', bodyJson: '[]', buttonsJson: '[]', daysJson: '{}' }).map(([k, v]) => [k, { stringValue: v }]), ['names', { arrayValue: { values: [{ stringValue: '会' }] } }]]) }
+    documents = [event]; assert.notEqual(await run(), 0)
+    assert.equal(news().length, 3); assert.match(readFileSync(out, 'utf8'), /"names": \["会"\]/)
+    documents = all.slice(0, 1); assert.equal(await run(), 0) // 公開をやめた記事は、ページも写真も消える
+    assert.ok(!existsSync(page) && !existsSync(photo))
+    documents = []; assert.equal(await run(host, '--allow-empty'), 0)
+    assert.deepEqual(news(), [])
+  } finally { server.close() }
+})
+test('イベント：いま出ている紹介を、エディタの形にして戻しても変わらない', () => {
+  const window = {}
+  new Function('window', readFileSync('../js/event-data.js', 'utf8'))(window)
+  for (const e of window.TEWATASHI_EVENTS) if (e.blocks) assert.deepEqual(siteBlocks(editorBlocks(e.blocks)), e.blocks, e.match)
+})
+test('イベント：保存する形と、書き出し（JavaScript と Python）が同じになる', async () => {
+  const start = eventStart({ name: 'お話のタネの会 第3回', heading: 'お話のタネの会', base: 'お話のタネの会', fixed: { tone: '', person: 'talking' }, dates: { '2027-01-15': { status: '満席', blocks: [{ type: 'note', text: '**テーマ**' }, { type: 'text', text: '続き' }] }, '2026-01-01': { status: '終わり' }, '2027-02-01': { time: '11時' } }, post: { written: true, blocks: [{ type: 'text', text: 'あ' }], buttons: [{ label: '主催者', url: 'https://example.com/' }] } }, (t) => t.replace(/ 第.*/, ''))
+  start.form.days['2027-02-05'] = { blocks: [{ type: 'heading', props: { level: 2 }, content: [t('a*b')] }, li(t('ひとつ')), { type: 'photo', props: { image: 'D'.repeat(20), caption: '', w: 1, h: 1 } }], status: '' }
+  start.form.days['2027-02-06'] = { blocks: [p()], status: '' } // 何も書いていない日
+  const d = eventDraftOf(start.form, [...start.blocks, ...BODY], '2026-12-29')
+  const site = siteItem({ ...d, id: 'e1' })
+  assert.deepEqual(Object.keys(site.days), ['2027-01-15', '2027-02-05'])
+  assert.deepEqual(site.days['2027-01-15'], { status: '満席', blocks: [{ type: 'note', text: '**テーマ**' }, { type: 'text', text: '続き' }] })
+  assert.deepEqual(site.days['2027-02-05'].blocks.map((b) => [b.type, b.big]), [['h', true], ['list', undefined], ['image', undefined]])
+  assert.ok(photosOf(d).includes('D'.repeat(20)))
+  const fields = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? { arrayValue: { values: v.map((stringValue) => ({ stringValue })) } } : { stringValue: v }]))
+  assert.deepEqual(JSON.parse(python('u.read_event(d)', { name: 'x/published/e1', fields })), siteItem({ ...d, id: 'e1' }))
+  assert.throws(() => eventDraftOf({ ...start.form, buttons: [{ label: '押す', url: 'http://x.com' }] }, [], '2026-01-01'), /https/)
+  assert.match(await eventId('会'), /^[0-9a-f]{20}$/)
+  const bad = { ...fields, person: { stringValue: 'nai' }, tone: { stringValue: 'x' }, buttonsJson: { stringValue: '[{"label":"a","url":"javascript:1"}]' }, daysJson: { stringValue: '{"x":{"status":"満席"},"2027-01-01":{"blocks":"a"}}' } }
+  const read = JSON.parse(python('u.read_event(d)', { name: 'x/published/e1', fields: bad }))
+  assert.deepEqual([read.person, read.tone, read.buttons, read.days], ['', '', [], {}])
+})
+test('サイトを開いたとき：書き出しのあとに変わった分だけを重ねる', async () => {
+  globalThis.__PEOPLE__ = ['tea-time']
+  const { leadOf, merge } = await import('../src/merge.js')
+  const old = (id, date) => ({ id, date, title: id, text: '', url: 'https://example.com/' })
+  const doc = (id, date, extra = {}) => ({ id, kind: 'news', date, title: id, text: '', url: '', cover: 'person:tea-time:red', coverX: 50, coverY: 50, bodyJson: JSON.stringify(BODY), createdAt: '2027-01-01T00:00:00Z', ...extra })
+  const base = { seen: 's', news: [old('c', '2026-12'), old('b', '2026-06'), old('a', '2025-01')], events: [{ id: 'e1' }] }
+  const out = merge(base, [{ id: 'c' }, { id: 'b' }, { id: 'e1' }], [doc('new', '2027-01-08'), doc('b', '2026-06', { title: '直した' }), doc('bad', '2027-01-09', { bodyJson: '{' }), doc('empty', '2027-01-09', { bodyJson: '[]' })])
+  assert.deepEqual(out.news.map((n) => [n.id, n.title, Boolean(n.fresh)]), [['new', 'new', true], ['b', '直した', false], ['a', 'a', false]])
+  assert.deepEqual([out.removed, out.events], [['c', 'e1'], []])
+  assert.equal(out.news[0].lead, JSON.parse(python('u.lead_of(d, 80)', out.news[0].blocks))); assert.equal(leadOf([{ type: 'text', text: 'あ'.repeat(90) }]).length, 81)
+  assert.equal(merge({}, [], []).news, undefined) // 一度も公開していないあいだは、js/data.js のニュースを出す
+  assert.deepEqual(merge(base, [], []).news, base.news)
+})

@@ -1,0 +1,352 @@
+// 手元のエミュレーターで、ログインから公開、サイトの表示までを通す。本番にはつながらない（npm test の前半で作る .try/test/admin を使う）
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { chromium } from 'playwright'
+import { addEditor, addKey, DATA, exportNews, OUT, serve } from '../scripts/serve.mjs'
+
+const SHOTS = process.env.SHOTS
+const root = 'http://127.0.0.1:5191/', sub = `${root}tewatashi-library-site/`
+// 本物のカレンダーは毎時変わるので、試験用の予定を使う
+const DAY = 864e5, start = Math.floor((Date.now() + 9 * 3600e3) / DAY) * DAY
+const iso = (n) => new Date(start + n * DAY).toISOString().slice(0, 10)
+const talk = { title: 'お話のタネの会', time: [810, 930] }
+const calendar = { [iso(0)]: {}, [iso(2)]: { open: [660, 1020], events: [talk] }, [iso(5)]: { open: [660, 1020], events: [{ title: '新しい会', time: null }, { title: '大人の部活(ヨガ)', time: [600, 720] }] }, [iso(9)]: { open: [660, 1020] }, [iso(20)]: { open: [660, 1020], events: [talk] } }
+rmSync(OUT, { recursive: true, force: true })
+await addEditor('editor@example.com')
+const calendarFile = () => `window.TEWATASHI_CALENDAR = ${JSON.stringify(calendar)}`
+const files = { 'js/calendar-data.js': calendarFile() }
+let failing = false
+// 「いますぐ更新」：カレンダーに足した予定が、ここで初めてサイトのファイルに入る
+const server = await serve(undefined, files, async () => { await new Promise((r) => setTimeout(r, 500)); if (failing) throw new Error('試験の失敗'); files['js/calendar-data.js'] = calendarFile() })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' })
+const problems = []
+const step = (name) => console.log('OK', name)
+const phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' }
+const pc = { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' }
+async function open(context, url) {
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', (e) => problems.push(e.message))
+  page.on('dialog', (d) => d.accept())
+  await page.goto(url)
+  return page
+}
+async function login(page, email) {
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Googleでログイン' }).click()])
+  await popup.getByText('Add new account').waitFor()
+  const known = popup.getByText(email, { exact: true })
+  if (await known.count()) await known.click()
+  else {
+    // 部品を読み終わる前に押すと、何も起きない。欄が出るまで押す
+    const field = popup.locator('#email-input')
+    for (let i = 0; i < 10 && !(await field.isVisible()); i++) { await popup.getByText('Add new account').click(); await field.waitFor({ timeout: 1000 }).catch(() => {}) }
+    await popup.locator('#email-input').fill(email)
+    await popup.locator('#display-name-input').fill('Test')
+    await popup.locator('#sign-in').click()
+  }
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const said = (page, text) => page.getByText(text).first().waitFor()
+const shot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` })
+const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}：横にはみ出している`)
+const saved = () => (existsSync(DATA) ? readFileSync(DATA, 'utf8') : '')
+const title = (page) => page.locator('.art h1')
+const rows = (page) => page.locator('.ad-list button strong')
+const PHOTO = '../assets/images/photo-table.jpg'
+const field = (page) => page.locator('.art .bn-editor, .ad-field-all .bn-editor').first()
+const theDay = (page) => page.locator('.ad-field-day .bn-editor')
+// 「本文に足す」。スマホは、下の帯から開く
+async function add(page, name) {
+  const small = page.locator('.ad-tools .is-main')
+  if (await small.isVisible()) await small.click()
+  await page.locator('.ad-tiles').getByRole('button', { name, exact: true }).click()
+}
+async function publish(page, name = '公開する') {
+  await page.locator('.ad-bar').getByRole('button', { name }).click()
+  await page.locator('.ad-dialog').getByRole('button', { name }).click()
+  await said(page, name === '更新する' ? '更新しました。' : '公開しました。')
+}
+async function menu(page, name, confirm = name) {
+  await button(page, 'そのほかの操作').click(); await page.locator('.ad-dialog').getByRole('button', { name }).click()
+  if (confirm) await page.locator('.ad-dialog').getByRole('button', { name: confirm, exact: true }).click()
+}
+// 記事の中の、文字の位置と大きさ。書く画面とサイトで比べる
+const layout = (post, texts) => post.evaluate((el, list) => {
+  const top = el.querySelector('h1, h2').getBoundingClientRect()
+  return list.map((t) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node
+    while ((node = walk.nextNode())) if (node.data.includes(t)) { const r = document.createRange(); r.selectNodeContents(node); const b = r.getBoundingClientRect(); return [Math.round(b.top - top.top), Math.round(b.left - top.left), getComputedStyle(node.parentElement).fontSize, getComputedStyle(node.parentElement).fontWeight] }
+    return t
+  })
+}, texts)
+const near = (a, b, where) => a.forEach((v, i) => assert.ok(Math.abs(v[0] - b[i][0]) <= 3 && Math.abs(v[1] - b[i][1]) <= 3 && v[2] === b[i][2] && v[3] === b[i][3], `${where}：書く画面とサイトで位置がちがう ${JSON.stringify(a)}\n${JSON.stringify(b)}`))
+
+try {
+  // ---- スマホの幅、サブフォルダの下
+  const mobile = await browser.newContext(phone)
+  const a = await open(mobile, `${sub}admin/`)
+  assert.equal(await a.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow')
+  await login(a, 'other@example.com')
+  await said(a, 'このアカウントでは編集できません')
+  assert.equal(await a.locator('.ad-side').count(), 0)
+  await login(a, 'editor@example.com')
+  await button(a, 'はじめる').waitFor(); await fits(a, 'はじめ')
+  await exportNews(); assert.equal(saved(), '')
+  step('編集者のほかは入れない')
+  const before = await a.locator('.ad-list strong').allInnerTexts()
+  await button(a, 'はじめる').click(); await button(a, '＋ 記事を書く').waitFor()
+  assert.deepEqual(await rows(a).allInnerTexts(), before)
+  for (let i = 0; i < 20 && !saved(); i++) { await a.waitForTimeout(100); await exportNews() } // 画面は、保存が終わる前に切りかわる
+  assert.match(saved(), /みそづくり/)
+  await shot(a, 'phone-1-list'); await fits(a, '一覧')
+  step('いまのニュースを、そのまま直せるようにする')
+
+  await button(a, '＋ 記事を書く').click()
+  await title(a).click()
+  // 日本語の変換と同じ入れ方（変換中の文字を出してから、決める）
+  const ime = await mobile.newCDPSession(a)
+  for (const text of ['と', 'としょ', '図書館で、']) await ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  await ime.send('Input.insertText', { text: '図書館で、' })
+  await a.keyboard.type('書いた記事2。')
+  assert.equal(await title(a).innerText(), '図書館で、書いた記事2。')
+  await a.getByLabel('カバー写真を選ぶ').setInputFiles('../assets/images/photo-cooking.jpg')
+  await a.locator('img.art-cover').waitFor()
+  await field(a).click()
+  await a.keyboard.type('はじめの文章です。')
+  await button(a, '太字').click(); await a.keyboard.type('ここは太字'); await button(a, '太字').click()
+  await a.keyboard.press('Enter'); await a.keyboard.type('つぎの文章です。')
+  await add(a, '小見出し'); await a.keyboard.type('この日のこと')
+  assert.equal(await field(a).locator('[data-content-type=heading]').innerText(), 'この日のこと')
+  assert.equal(await field(a).getByText('つぎの文章です。', { exact: true }).count(), 1) // 足しても、書いた文章は変わらない
+  await add(a, 'リスト'); await a.keyboard.type('本を読む'); await a.keyboard.press('Enter'); await a.keyboard.type('お茶を飲む')
+  await add(a, '囲み'); await a.keyboard.type('持ち物はいりません')
+  await add(a, '写真'); await a.getByLabel('写真を選ぶ', { exact: true }).setInputFiles(PHOTO)
+  await field(a).locator('figure img').waitFor(); await a.getByLabel('写真の説明').fill('大きな机')
+  await add(a, 'リンクカード'); await a.getByLabel('ページの名前').fill('くわしいページ'); await a.getByLabel('アドレス').fill('http://x.com'); await button(a, '決める').click(); await said(a, 'https:// から始まる')
+  await a.getByLabel('アドレス').fill('https://example.com/a'); await button(a, '決める').click()
+  await field(a).locator('.post-card').waitFor()
+  await field(a).locator('[data-content-type=paragraph]').last().click(); await a.keyboard.type('おわりの文章。')
+  await add(a, '表'); await a.keyboard.type('参加費'); await a.keyboard.press('Tab'); await a.keyboard.type('無料')
+  await button(a, '行を足す').click(); assert.equal(await field(a).locator('tr').count(), 3); await button(a, '最後の行を消す').click()
+  await fits(a, '記事を書く'); await a.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0) }); await a.waitForTimeout(200); await shot(a, 'phone-2-write')
+  const WORDS = ['はじめの文章', 'つぎの文章', 'この日のこと', '本を読む', 'お茶を飲む', '持ち物は', 'くわしいページ', 'おわりの文章']
+  const drawn = await layout(a.locator('.art'), WORDS)
+  await button(a, '設定').click(); await a.getByLabel('目次に出すひとこと').fill('てわたしの1日を読む'); await a.waitForTimeout(100); await fits(a, '設定'); await shot(a, 'phone-3-settings'); await button(a, '決める').click()
+  await menu(a, 'プレビュー', ''); await a.locator('.ad-preview figcaption').waitFor(); assert.equal(await a.locator('.ad-preview dt').innerText(), '参加費'); await button(a, '編集に戻る').click()
+  await button(a, '下書き保存').click(); await said(a, '下書きに保存しました')
+  await exportNews(); assert.doesNotMatch(saved(), /書いた記事/); assert.ok(!existsSync(`${OUT}/news`))
+  await publish(a)
+  await exportNews(); assert.match(saved(), /図書館で、書いた記事2/); assert.doesNotMatch(saved(), /editor@/)
+  assert.equal(readdirSync(`${OUT}/assets/news`).length, 2)
+  step('スマホの幅で、写真の入った記事を書いて公開する（日本語の変換も）')
+
+  // ---- サイト。サブフォルダとドメイン直下
+  const wide = await browser.newContext(pc)
+  for (const [context, base] of [[mobile, sub], [wide, root]]) {
+    const site = await open(context, `${base}news.html`)
+    await site.locator('#news-all b').first().waitFor(); assert.equal((await site.locator('#news-all b').allInnerTexts())[0], '図書館で、書いた記事2。'); await fits(site, 'サイトの一覧')
+    await site.locator('#news-all img').first().waitFor(); await shot(site, base === sub ? 'site-list-phone' : 'site-list-pc')
+    for (const name of ['calendar.html', 'index.html']) {
+      await site.goto(base + name)
+      assert.equal((await site.locator('#news-list .toc-title').allInnerTexts())[0], '図書館で、書いた記事2。')
+      assert.equal(await site.locator('.toc-all a').getAttribute('href'), 'news.html')
+    }
+    await site.locator('#news').scrollIntoViewIfNeeded(); await shot(site, base === sub ? 'site-top-phone' : 'site-top-pc')
+    await site.locator('#news-list a').first().click(); await site.waitForURL(/\/news\/20\d{6}-[a-z0-9]{6}\.html$/)
+    assert.ok(site.url().startsWith(`${base}news/`))
+    const post = site.locator('.art .post')
+    assert.deepEqual([await post.locator('p b').innerText(), await post.locator('li').allInnerTexts(), await post.locator('dt').innerText(), await post.locator('dd').innerText(), await post.locator('.post-note').innerText(), await post.locator('.post-card').getAttribute('href'), await post.locator('figcaption').innerText()], ['ここは太字', ['本を読む', 'お茶を飲む'], '参加費', '無料', '持ち物はいりません', 'https://example.com/a', '大きな机'])
+    for (const img of await site.locator('.art img').all()) { await img.scrollIntoViewIfNeeded(); assert.ok(await img.evaluate(async (e) => { await e.decode(); return e.naturalWidth > 0 })) }
+    await fits(site, '記事のページ')
+    assert.equal(await site.locator('#news-more li').count(), 3)
+    if (base === sub) near(drawn, await layout(site.locator('.art'), WORDS), 'スマホの記事')
+    await site.evaluate(() => window.scrollTo(0, 0)); await shot(site, base === sub ? 'site-article-phone' : 'site-article-pc')
+    assert.equal(await site.title(), '図書館で、書いた記事2。｜北習志野てわたし図書館')
+    await site.locator('.header a[href="guide.html"]').first().evaluate((e) => e.click()); await site.waitForURL(`${base}guide.html`)
+    await site.close()
+  }
+  step('記事のページと一覧に出る。書く画面とサイトで、文字の位置と大きさが同じ')
+
+  // ---- 2つの画面で同じ記事。もう片方は、ドメイン直下のパソコンの幅
+  assert.equal(await button(a, 'いますぐ更新').count(), 0) // 鍵を入れるまでは出ない
+  await addKey()
+  const b = await open(wide, `${root}admin/`)
+  await login(b, 'editor@example.com')
+  await button(b, '＋ 記事を書く').waitFor(); await b.locator('.ad-thumb img').first().waitFor(); await shot(b, 'pc-1-list')
+  for (const page of [a, b]) await rows(page).first().click()
+  await title(b).fill('新しいほうのタイトル'); await said(b, 'つぎの文章')
+  // 右の道具は、いまの文章を変えずに、下に足す
+  await field(b).getByText('つぎの文章です。').click(); await add(b, '囲み'); await b.keyboard.type('あとから足した囲み')
+  assert.deepEqual([await field(b).getByText('つぎの文章です。').count(), await field(b).locator('.post-note').count()], [1, 2])
+  await field(b).getByText('つぎの文章です。').dblclick(); await b.locator('.ad-pop').waitFor(); await b.waitForTimeout(400); await shot(b, 'pc-2-select')
+  await b.locator('.ad-pop').getByRole('button', { name: '太字' }).click(); assert.ok(await field(b).locator('strong').count() > 1)
+  await b.keyboard.press('ArrowRight'); await field(b).getByText('はじめの文章です。').hover(); await b.locator('.bn-side-menu').waitFor()
+  await b.locator('.bn-side-menu button').first().click(); await b.locator('.bn-suggestion-menu').getByText('小見出し').waitFor(); await b.waitForTimeout(400); await shot(b, 'pc-3-plus'); await b.keyboard.press('Escape')
+  await b.evaluate(() => window.scrollTo(0, 0)); await b.waitForTimeout(200); await shot(b, 'pc-4-write')
+  for (const width of [1000, 1239, 1240, 1500, 1280]) {
+    await b.setViewportSize({ width, height: 800 }); await fits(b, `記事 ${width}`)
+    const right = await b.locator('.ad-side-right').boundingBox(), art = await b.locator('.art').boundingBox()
+    assert.ok(right.x >= art.x + art.width, `右の欄が重なっている ${width}`)
+  }
+  await button(b, '位置を直す').click(); const cover = await b.locator('img.art-cover').boundingBox()
+  await b.mouse.move(cover.x + 200, cover.y + 100); await b.mouse.down(); await b.mouse.move(cover.x + 200, cover.y + 60); await b.mouse.up()
+  assert.notEqual(await b.locator('img.art-cover').evaluate((e) => e.style.objectPosition), '50% 50%'); await button(b, '決める').click()
+  await button(b, '下書き保存').click(); await said(b, 'サイトの内容は、まだ変わりません')
+  await exportNews(); assert.doesNotMatch(saved(), /新しいほう/)
+  await title(a).fill('古いほうのタイトル')
+  await button(a, '下書き保存').click(); await said(a, '別の画面で、先に保存されています'); await button(a, 'とじる').click()
+  await a.locator('.ad-bar').getByRole('button', { name: '更新する' }).click(); await a.locator('.ad-dialog').getByRole('button', { name: '更新する' }).click(); await said(a, '別の画面で、先に保存されています'); await button(a, 'とじる').click()
+  await menu(a, '公開をやめる'); await said(a, '別の画面で、先に保存されています'); await button(a, 'とじる').click()
+  await exportNews(); assert.match(saved(), /書いた記事2/); assert.doesNotMatch(saved(), /古いほう|新しいほう/)
+  await button(a, '一覧へもどる').click(); await said(a, '直しが未公開')
+  await rows(a).first().click(); await said(a, 'このブラウザに残っている書きかけは')
+  assert.match(await a.getByLabel('書きかけの文章').inputValue(), /古いほうのタイトル/)
+  await button(a, '書きかけを消して、最新を開く').click(); assert.equal(await title(a).innerText(), '新しいほうのタイトル')
+  await button(a, '一覧へもどる').click()
+  step('パソコンの道具。古い画面からは、保存も公開もできない')
+
+  // 書きかけは、開き直しても残る。予約。ほかのサイトの記事
+  await button(a, '＋ 記事を書く').click(); await title(a).fill('予約の記事'); await said(a, '書きかけを残しました')
+  await a.reload(); await button(a, '＋ 記事を書く').click(); assert.equal(await title(a).innerText(), '予約の記事')
+  await field(a).click(); await a.keyboard.type('予約した文章。')
+  await button(a, '設定').click(); await button(a, '日時を決める').click(); assert.match(await a.getByLabel('公開する日時').inputValue(), /T09:00$/); await button(a, '決める').click()
+  await a.locator('.ad-bar').getByRole('button', { name: '予約する' }).click(); await a.locator('.ad-dialog').getByRole('button', { name: '予約する' }).click(); await said(a, '予約しました')
+  await exportNews(); assert.doesNotMatch(saved(), /予約の記事/); await said(a, '公開予定')
+  await button(a, '予約').click(); assert.deepEqual(await rows(a).allInnerTexts(), ['予約の記事']); await rows(a).first().click()
+  await menu(a, '予約を取り消す'); await said(a, '予約を取り消しました'); await button(a, 'すべて').click()
+  await a.getByLabel('タイトルで検索').fill('予約の'); await rows(a).first().click(); await menu(a, 'この下書きを消す', '消す'); await said(a, '消しました'); await a.getByLabel('タイトルで検索').fill('')
+  await button(a, '＋ 記事を書く').click(); await title(a).fill('よその記事'); await button(a, '＋ イラストを選ぶ').click(); await button(a, '赤').click(); await button(a, 'tea-time').click(); await a.waitForTimeout(300); await shot(a, 'phone-6-pick'); await button(a, '決める').click(); await a.locator('.art-cover.tone-red img[src*=tea-time]').waitFor(); await fits(a, 'イラストの表紙'); await shot(a, 'phone-7-illust'); await button(a, '設定').click(); await button(a, 'ほかのサイト').click(); await button(a, '決める').click()
+  await a.locator('.ad-bar').getByRole('button', { name: '公開する' }).click(); await a.locator('.ad-dialog').getByRole('button', { name: '公開する' }).click(); await said(a, '記事のアドレスを入れてください'); await button(a, 'とじる').click()
+  await a.getByLabel('押すと開くページのアドレス').fill('https://example.com/b'); await publish(a)
+  await exportNews(); assert.match(saved(), /よその記事/); assert.match(saved(), /"image": \{"person": "tea-time", "tone": "red"\}/)
+  for (const [context, name] of [[mobile, 'phone'], [wide, 'pc']]) {
+    const site = await open(context, `${sub}news.html`); const drawn = site.locator('#news-all .arts-person.tone-red img'); await drawn.scrollIntoViewIfNeeded()
+    assert.ok(await drawn.evaluate(async (e) => { await e.decode(); return e.naturalWidth > 0 })); await fits(site, 'イラストの一覧'); await shot(site, `site-illust-${name}`); await site.close()
+  }
+  await a.locator('.ad-thumb.tone-red').waitFor(); await rows(a).filter({ hasText: 'よその記事' }).click(); await menu(a, '公開をやめる'); await said(a, 'サイトに反映しました')
+  await exportNews(); assert.doesNotMatch(saved(), /よその記事/)
+  step('書きかけは残る。予約、取り消し、検索、ほかのサイトの記事、下書きを消す')
+
+  // ---- イベント
+  await button(b, '一覧へもどる').click()
+  for (const [page, name] of [[b, 'pc'], [a, 'phone']]) {
+    await button(page, 'イベント').click()
+    const frame = page.frameLocator('.ad-frame iframe')
+    await frame.locator('.ad-badge').first().waitFor()
+    assert.deepEqual(await frame.locator('.ad-badge').allInnerTexts(), ['紹介がまだ'])
+    await page.waitForTimeout(300); await shot(page, `${name}-4-events`)
+    await frame.locator('#event-list .ev-open').filter({ hasText: '新しい会' }).waitFor()
+  }
+  const frame = b.frameLocator('.ad-frame iframe')
+  await frame.locator('.bk [data-day]').nth(1).click(); await said(b, '2つあります')
+  await frame.locator('.bk [data-day]').nth(2).click(); await said(b, 'この日のイベントはありません')
+  const list = frame.locator('#event-list .ev-open')
+  await list.filter({ hasText: 'お話のタネ' }).first().click()
+  await field(b).locator('h3').first().waitFor()
+  assert.ok(await b.locator('.sheet').isVisible())
+  assert.equal(await b.locator('.ad-stage .post-days li').count(), 1)
+  // いま出ている紹介と同じ内容から始まり、位置もサイトと同じ
+  const EVENT = ['学校に行きづらさを感じているお子さんがいる', '毎回ひとつの', '参加するには', '申し込みがなくても']
+  const site = await open(wide, `${root}calendar.html#event-${iso(2)}-1`)
+  await site.locator('dialog[open] .post h3').first().waitFor()
+  const gaps = (rows) => rows.map((r) => [r[0] - rows[0][0], ...r.slice(1)])
+  near(gaps(await layout(b.locator('.ad-stage .post'), EVENT)), gaps(await layout(site.locator('dialog .post'), EVENT)), 'パソコンのイベント')
+  await site.close()
+  assert.equal(await b.locator('.ad-bar .ad-badge').innerText(), '自動で表示中'); assert.equal(await b.locator('.ad-bar').getByText('公開').count(), 0)
+  for (const width of [1000, 1239, 1240, 1280]) { await b.setViewportSize({ width, height: 800 }); await fits(b, `イベント ${width}`); if (width >= 1240) assert.ok((await b.locator('.ad-stage .sheet').boundingBox()).x >= 196, `左の説明が切れる ${width}`) }
+  await b.waitForTimeout(200); await shot(b, 'pc-6-event')
+  // この日だけのお知らせも、本文と同じ道具で書ける
+  await theDay(b).click(); await b.keyboard.type('今月のテーマは「冬」'); await said(b, 'この日だけのお知らせに足す')
+  await add(b, '大見出し'); await b.keyboard.type('冬の本'); await add(b, 'リスト'); await b.keyboard.type('手ぶくろ'); await b.keyboard.press('Enter'); await b.keyboard.type('マフラー')
+  await button(b, '満席').click()
+  await theDay(b).getByText('マフラー').click(); await add(b, '写真'); await b.locator('.ad-field-day').getByLabel('写真を選ぶ', { exact: true }).setInputFiles(PHOTO); await theDay(b).locator('figure img').waitFor()
+  assert.deepEqual([await theDay(b).locator('h2').innerText(), await theDay(b).locator('[data-content-type=bulletListItem]').count(), await field(b).locator('figure').count(), await button(b, '満席').getAttribute('aria-pressed')], ['冬の本', 2, 0, 'true'])
+  await theDay(b).scrollIntoViewIfNeeded(); await b.waitForTimeout(300); await shot(b, 'pc-9-day')
+  await button(b, 'プレビュー').click(); await b.locator('.ad-preview h3.post-big').waitFor(); await b.locator('.ad-preview figure img').waitFor(); await button(b, '編集に戻る').click()
+  await field(b).locator('p').first().click(); await said(b, 'この会の紹介に足す'); await b.keyboard.press('End'); await b.keyboard.type('書き足しました。')
+  await button(b, '絵と色を変える').click(); await button(b, '赤').click(); await button(b, 'tea-time').click(); await b.waitForTimeout(400); await shot(b, 'pc-5-pick'); await button(b, '決める').click()
+  await button(b, '主催者のInstagram').click(); await b.getByLabel('ボタンの文字').fill('申し込む'); await button(b, '決める').click()
+  await b.waitForTimeout(200); await shot(b, 'pc-7-event')
+  await button(b, '下書き保存').click(); await said(b, '下書きに保存しました')
+  await exportNews(); assert.doesNotMatch(saved(), /書き足しました/)
+  await publish(b, '更新する')
+  await exportNews(); assert.match(saved(), /書き足しました/)
+  await frame.locator('.ad-badge.is-done').first().waitFor(); assert.equal(await frame.locator('.ad-badge.is-done').count(), 2)
+  for (const [n, today] of [[2, true], [20, false]]) {
+    const page = await open(mobile, `${sub}calendar.html#event-${iso(n)}-1`)
+    const post = page.locator('dialog[open] .post'); await post.locator('h3').first().waitFor()
+    const text = await post.innerText()
+    assert.match(text, /書き足しました/); assert.match(text, /13時30分〜15時30分/); assert.equal(/今月のテーマは「冬」/.test(text), today)
+    assert.equal(await post.locator('.post-foot .btn').innerText(), '申し込む')
+    assert.equal(await post.locator('h3.post-big').count(), today ? 1 : 0)
+    if (today) { const img = post.locator('figure img'); await img.scrollIntoViewIfNeeded(); assert.ok(await img.evaluate(async (e) => { await e.decode(); return e.naturalWidth > 0 })); await fits(page, 'この日のお知らせ'); await shot(page, 'site-day-phone') }
+    assert.match(await page.locator('dialog .person').getAttribute('src'), /tea-time/); assert.match(await page.locator('dialog').getAttribute('class'), /tone-red/)
+    await page.locator('#sheet-close').click(); assert.equal(await page.locator('#event-list .ev-open em').count(), 1)
+    if (today) await shot(page, 'site-event-phone')
+    await page.close()
+  }
+  step('イベントの紹介を、サイトの画面で書きかえる。日にちと時間はカレンダーのまま')
+
+  // スマホで、紹介がまだのイベントに書く。ほかの会の紹介につなぐ
+  const small = a.frameLocator('.ad-frame iframe')
+  await small.locator('#event-list .ev-open').filter({ hasText: '新しい会' }).click()
+  await field(a).click(); await a.keyboard.type('スマホで書いた紹介。'); await fits(a, 'イベントを書く'); await shot(a, 'phone-5-event')
+  await publish(a, '更新する'); await exportNews(); assert.match(saved(), /スマホで書いた紹介/)
+  await small.locator('#event-list .ev-open').filter({ hasText: 'ヨガ' }).click()
+  await menu(a, 'ほかの会の紹介を使う', '新しい会'); await said(a, 'スマホで書いた紹介')
+  await publish(a, '更新する'); await exportNews(); assert.match(saved(), /"大人の部活\(ヨガ\)"/)
+  await list.filter({ hasText: '新しい会' }).click(); await menu(b, 'カレンダーの内容に戻す'); await said(b, 'サイトに反映しました')
+  await exportNews(); assert.doesNotMatch(saved(), /スマホで書いた紹介/); assert.match(saved(), /書き足しました/)
+  step('スマホで新しい紹介を書く。ほかの会とつなぐ。カレンダーの内容に戻す')
+
+  // 書き出しを止めたままでも、公開した内容はすぐサイトに出る
+  await exportNews(); files['js/cms-data.js'] = saved()
+  await button(b, '最近のてわたし').click(); await button(b, '＋ 記事を書く').click(); await title(b).fill('できたての記事')
+  await b.getByLabel('カバー写真を選ぶ').setInputFiles('../assets/images/photo-cooking.jpg'); await b.locator('img.art-cover').waitFor()
+  await field(b).click(); await b.keyboard.type('すぐに読める文章。'); await publish(b)
+  assert.doesNotMatch(files['js/cms-data.js'], /できたて/)
+  for (const [context, base] of [[mobile, sub], [wide, root]]) {
+    const site = await open(context, `${base}index.html`)
+    await site.locator('#news-list .toc-title', { hasText: 'できたての記事' }).waitFor()
+    await site.locator('#news-list a').first().click(); await site.waitForURL(/news\.html\?post=20\d{6}-/)
+    await site.getByText('すぐに読める文章。').waitFor(); assert.match(await site.title(), /^できたての記事/); assert.equal(await site.locator('#news-more li').count(), 3)
+    const cover = site.locator('img.art-cover'); await site.waitForFunction(() => document.querySelector('img.art-cover').naturalWidth > 0); assert.match(await cover.getAttribute('src'), /^data:image/) // 書き出す前の写真
+    await fits(site, 'できたての記事'); await shot(site, base === sub ? 'site-fresh-phone' : 'site-fresh-pc'); await site.close()
+  }
+  // 書き出しずみの記事を直す。公開をやめる
+  const fixed = readdirSync(`${OUT}/news`).find((f) => readFileSync(`${OUT}/news/${f}`, 'utf8').includes('書いた記事2')); files[`news/${fixed}`] = readFileSync(`${OUT}/news/${fixed}`)
+  await rows(b).filter({ hasText: '新しいほうのタイトル' }).click(); await publish(b, '更新する')
+  const page = await open(wide, `${root}news/${fixed}`)
+  await page.locator('.art h1', { hasText: '新しいほうのタイトル' }).waitFor()
+  await rows(b).filter({ hasText: '新しいほうのタイトル' }).click(); await menu(b, '公開をやめる'); await said(b, 'サイトに反映しました')
+  await page.reload(); await said(page, 'この記事は、いま出ていません')
+  await page.goto(`${root}news.html`); await page.locator('#news-all b', { hasText: 'できたて' }).waitFor(); assert.equal(await page.locator('#news-all').getByText('新しいほう').count(), 0)
+  // Firebaseにつながらないときは、書き出しずみの内容を出す
+  await page.route('**/documents:runQuery', (r) => r.abort()); await page.reload(); await page.locator('#news-all b', { hasText: '書いた記事2' }).waitFor(); assert.equal(await page.locator('#news-all').getByText('できたて').count(), 0)
+  await page.goto(`${root}calendar.html`); await page.locator('#event-list .ev-open').first().waitFor(); await page.close()
+  // 1時間ごとの書き出しのあとは、ふつうの記事のページになる
+  delete files['js/cms-data.js']; delete files[`news/${fixed}`]; await exportNews()
+  const after = await open(wide, `${root}index.html`); assert.match(await after.locator('#news-list a').first().getAttribute('href'), /^news\/20\d{6}-/); await after.close()
+  await button(b, 'イベント').click(); await frame.locator('#event-list .ev-open').first().waitFor()
+  step('公開した内容は、書き出しを待たずにすぐ出る。直す、やめる、つながらないときも')
+
+  // カレンダーに予定を足して、いますぐ更新
+  Object.values(calendar).find((d) => d.events?.some((e) => e.title === '新しい会')).events.push({ ...Object.values(calendar).flatMap((d) => d.events || []).find((e) => e.title === '新しい会'), title: 'きょう足した会' })
+  assert.equal(await list.filter({ hasText: 'きょう足した会' }).count(), 0)
+  await button(b, 'いますぐ更新').click(); await button(b, '更新中…').waitFor(); await b.getByText('更新しました', { exact: true }).waitFor()
+  await list.filter({ hasText: 'きょう足した会' }).first().waitFor(); await b.waitForTimeout(300); await shot(b, 'pc-8-now')
+  failing = true; await button(b, 'いますぐ更新').click(); await said(b, '更新の途中で失敗しました'); failing = false
+  await addKey('old'); await a.reload(); await button(a, 'いますぐ更新').click(); await said(a, '鍵の期限が切れている'); await fits(a, '更新のボタン'); await shot(a, 'phone-8-now')
+  step('いますぐ更新。カレンダーに足した予定が出る。失敗したときは、わけを出す')
+
+  const kept = saved()
+  await assert.rejects(exportNews('127.0.0.1:1')); assert.equal(saved(), kept)
+  step('つながらないときは、前の内容が残る')
+  await button(b, 'ログアウト').click(); await button(b, 'Googleでログイン').waitFor(); await b.waitForTimeout(300); await shot(b, 'pc-0-login')
+  assert.deepEqual(problems, [])
+  step('ログアウト。画面のエラーなし')
+} catch (e) {
+  if (SHOTS) for (const [i, page] of browser.contexts().flatMap((c) => c.pages()).entries()) await page.screenshot({ path: `${SHOTS}/fail-${i}.png` }).catch(() => {})
+  console.log('画面のエラー:', problems)
+  throw e
+} finally { await browser.close(); server.close() }

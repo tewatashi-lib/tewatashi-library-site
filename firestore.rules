@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // editors に、メールアドレスを名前にした1件がある人だけが編集できる。足したり消したりは、Firebaseの管理画面からだけ
+    function isEditor() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && exists(/databases/$(database)/documents/editors/$(request.auth.token.email));
+    }
+    function draftPath(id) { return /databases/$(database)/documents/drafts/$(id); }
+    function livePath(id) { return /databases/$(database)/documents/published/$(id); }
+
+    // 下書きと公開用の、どちらにもある項目
+    function validCommon(id, d) {
+      return id.matches('^([A-Za-z0-9]{20}|20[0-9]{6}-[a-z0-9]{6})$')
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 60
+        && d.bodyJson is string && d.bodyJson.size() <= 100000
+        && d.revision is int && d.revision > 0;
+    }
+    // ニュース
+    function validNews(d) {
+      return d.date is string && d.date.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?$')
+        && d.text is string && d.text.size() <= 80
+        && d.url is string && d.url.size() <= 2000 && (d.url == '' || d.url.matches('^https://[^\\s<>"]+$'))
+        && d.cover is string && d.cover.matches('^([A-Za-z0-9]{20}|person:[a-z0-9-]{1,40}:(red|blue|yellow))?$') // 写真の番号か、person:絵の名前:色
+        && d.coverX is int && d.coverX >= 0 && d.coverX <= 100 && d.coverY is int && d.coverY >= 0 && d.coverY <= 100;
+    }
+    // イベントの紹介。日にち・時間・名前はGoogleカレンダーのもの。names と base は、どの予定の紹介かを探すためのしるし
+    function validEvent(d) {
+      return d.names is list && d.names.size() > 0 && d.names.size() <= 30
+        && d.base is string && d.base.size() <= 60
+        && d.tone in ['', 'red', 'blue', 'yellow']
+        && d.person is string && d.person.matches('^[a-z0-9-]{0,40}$')
+        && d.buttonsJson is string && d.buttonsJson.size() <= 8000
+        && d.daysJson is string && d.daysJson.size() <= 100000;
+    }
+    function validDraft(id, d) {
+      return validCommon(id, d)
+        && (d.kind == 'news'
+          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'mode', 'url', 'cover', 'coverX', 'coverY', 'bodyJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
+            && validNews(d) && d.mode in ['link', 'article']
+          : d.kind == 'event'
+            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
+            && validEvent(d))
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    // 公開用は、最新の下書きの写しだけを書ける。古い画面から、古い内容で公開できないようにするため
+    function copyOfDraft(d, draft) {
+      return d.revision == draft.revision && d.kind == draft.kind
+        && d.title == draft.title && d.createdAt == draft.createdAt
+        && (d.kind == 'news'
+          ? d.date == draft.date && d.text == draft.text
+            && d.cover == draft.cover && d.coverX == draft.coverX && d.coverY == draft.coverY
+            && d.url == (draft.mode == 'link' ? draft.url : '')
+            && d.bodyJson == (draft.mode == 'article' ? draft.bodyJson : '')
+          : d.names == draft.names && d.base == draft.base && d.tone == draft.tone && d.person == draft.person
+            && d.bodyJson == draft.bodyJson && d.buttonsJson == draft.buttonsJson && d.daysJson == draft.daysJson);
+    }
+    function validLive(id, d) {
+      return validCommon(id, d)
+        && (d.kind == 'news'
+          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'bodyJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
+            && validNews(d) && (d.url != '' || d.bodyJson != '')
+          : d.kind == 'event'
+            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
+            && validEvent(d) && d.showAt == request.time)
+        && d.publishedAt == request.time
+        && d.showAt is timestamp && d.showAt >= request.time // 先の日時なら、予約。その時まで、だれも読めない
+        && copyOfDraft(d, getAfter(draftPath(id)).data);
+    }
+
+    match /editors/{email} {
+      allow get: if request.auth != null && request.auth.token.email == email;
+    }
+    match /drafts/{id} {
+      allow read: if isEditor();
+      allow create: if isEditor() && validDraft(id, request.resource.data)
+        && request.resource.data.revision == 1 && request.resource.data.createdAt == request.time;
+      allow update: if isEditor() && validDraft(id, request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.createdAt == resource.data.createdAt;
+      // 公開中の記事は消せない。先に公開をやめる
+      allow delete: if isEditor() && !existsAfter(livePath(id));
+    }
+    match /published/{id} {
+      allow read: if resource.data.showAt <= request.time || isEditor();
+      allow create, update: if isEditor() && validLive(id, request.resource.data);
+      allow delete: if isEditor();
+    }
+    // 公開をやめたしるし。番号と時刻だけ。サイトが、書き出しを待たずに消すために読む
+    match /gone/{id} {
+      allow read: if true;
+      allow create, update: if isEditor() && id.matches('^([A-Za-z0-9]{20}|20[0-9]{6}-[a-z0-9]{6})$')
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
+    // 「いますぐ更新」で使う、GitHubの自動更新を動かす鍵。入れるのは、Firebaseの管理画面からだけ
+    match /settings/update {
+      allow get: if isEditor();
+    }
+    // 写真。編集者のほかは、公開した記事で使ったもの（open）だけを、番号を指定して読める
+    match /images/{id} {
+      allow get: if resource.data.open == true || isEditor();
+      allow create: if isEditor() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['data', 'open', 'createdAt', 'createdBy'])
+        && request.resource.data.data is string && request.resource.data.data.size() > 0 && request.resource.data.data.size() <= 950000
+        && request.resource.data.data.matches('^/9j/[A-Za-z0-9+/=]*$')
+        && request.resource.data.open == false
+        && request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isEditor() && request.resource.data.open == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open']);
+    }
+  }
+}

@@ -1,0 +1,221 @@
+// 記事の形と決まり。同じ決まりが firestore.rules と tools/update_cms.py にもある（test/ で、ずれがないか確かめている）
+export const MAX = { title: 60, text: 80, url: 2000, body: 100000, blocks: 300 }
+// 前からある記事は年と月だけ。これから書く記事は日にちまで
+export const DATE = /^20\d\d-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/
+const PHOTO_ID = /^[A-Za-z0-9]{20}$/
+export const PHOTOS_MAX = 20
+// 記事の表紙は、写真の番号か、イラスト（person:絵の名前:色）
+const PERSON = /^person:([a-z0-9-]{1,40}):(red|blue|yellow)$/
+export const personOf = (cover) => { const m = PERSON.exec(cover || ''); return m && { person: m[1], tone: m[2] } }
+const coverOf = (d) => (d.cover ? personOf(d.cover) || { src: photoFile(d.cover), x: d.coverX, y: d.coverY } : null)
+const URL_FORM = /^https:\/\/[A-Za-z0-9.-]+(:\d+)?([/?#][^\s\\<>"]*)?$/
+
+// https:// のアドレスだけを通す。日本語の入ったアドレスは、どのブラウザでも開ける形に直す
+export function safeUrl(value) {
+  try {
+    const url = new URL(String(value).trim()).href
+    return url.length <= MAX.url && URL_FORM.test(url) ? url : ''
+  } catch { return '' }
+}
+
+// ---- 本文。エディタから受け取ったものを、使える種類と項目だけにする
+const textItem = (item) => ({ type: 'text', text: typeof item?.text === 'string' ? item.text : '', styles: item?.styles?.bold === true ? { bold: true } : {} })
+function cleanInline(items) {
+  if (typeof items === 'string') return items ? [{ type: 'text', text: items, styles: {} }] : []
+  return (Array.isArray(items) ? items : []).flatMap((item) => {
+    if (item?.type !== 'link') return item?.text ? [textItem(item)] : []
+    const content = cleanInline(item.content).filter((i) => i.type === 'text')
+    const href = safeUrl(item.href)
+    return href && content.length ? [{ type: 'link', href, content }] : content
+  })
+}
+const cellOf = (cell) => cleanInline(Array.isArray(cell) || typeof cell === 'string' ? cell : cell?.content)
+const TYPES = ['paragraph', 'heading', 'bulletListItem', 'table', 'notice', 'photo', 'card']
+const size = (n) => (Number.isInteger(n) && n > 0 && n < 10000 ? n : 0)
+const line = (s, limit) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, limit)
+
+export function cleanBlocks(input) {
+  const out = []
+  const walk = (items) => (Array.isArray(items) ? items : []).forEach((item) => {
+    if (TYPES.includes(item?.type)) {
+      if (item.type === 'table') {
+        const rows = (item.content?.rows || []).map((row) => ({ cells: (row.cells || []).map(cellOf) }))
+        if (rows.some((row) => row.cells.length !== 2)) throw new Error('表は2列だけ使えます。左に項目、右に内容を書いてください。')
+        out.push({ type: 'table', content: { type: 'tableContent', rows } })
+      } else if (item.type === 'photo') {
+        const { image, caption, w, h } = item.props || {}
+        if (PHOTO_ID.test(image)) out.push({ type: 'photo', props: { image, caption: line(caption, 200), w: size(w), h: size(h) } })
+      } else if (item.type === 'card') {
+        const url = safeUrl(item.props?.url)
+        if (url) out.push({ type: 'card', props: { url, title: line(item.props.title, 200) } })
+      } else {
+        out.push({ type: item.type, ...(item.type === 'heading' ? { props: { level: item.props?.level === 2 ? 2 : 3 } } : {}), content: cleanInline(item.content) })
+      }
+    }
+    walk(item?.children) // サイトに字下げはないので、同じ段に並べる
+  })
+  walk(input)
+  if (out.length > MAX.blocks) throw new Error('本文が長すぎます。いくつかの記事に分けてください。')
+  return out
+}
+export function parseBody(bodyJson) {
+  return cleanBlocks(JSON.parse(bodyJson || '[]'))
+}
+
+// ---- サイトの形（js/post.js のブロック）に変える。tools/update_cms.py の site_blocks と同じ結果になる
+const plain = (items) => items.map((i) => (i.type === 'link' ? plain(i.content) : i.text)).join('')
+const bold = (text) => text.split('\n').map((line) => (line.trim() ? `**${line}**` : line)).join('\n')
+function markup(items) {
+  return items.map((item) => {
+    if (item.type === 'link') {
+      const label = plain(item.content).replace(/\[/g, '［').replace(/\]/g, '］').replace(/\n/g, ' ')
+      if (!label.trim()) return ''
+      const href = item.href.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\*/g, '%2A')
+      const link = `[${label.replace(/\*/g, '*\u2060')}](${href})`
+      return item.content.every((i) => i.styles.bold) ? `**${link}**` : link
+    }
+    const text = item.text.replace(/\*/g, '*\u2060') // 書いた * を、太字の印とまちがえないようにする
+    return item.styles.bold ? bold(text) : text
+  }).join('').trim()
+}
+export const photoFile = (id) => `assets/news/${id}.jpg`
+// 使っている写真の番号。公開するときに、この写真も読めるようにする
+export const photosOf = (d) => [...new Set([...(PHOTO_ID.test(d.cover) ? [d.cover] : []), ...[...parseBody(d.bodyJson), ...Object.values(JSON.parse(d.daysJson || '{}')).flatMap((v) => cleanBlocks(v.blocks))].filter((b) => b.type === 'photo').map((b) => b.props.image)])]
+const oneLine = (items) => plain(items).replace(/\n/g, ' ').trim()
+
+export function siteBlocks(blocks) {
+  const out = []
+  let last = ''
+  blocks.forEach((block) => {
+    if (block.type === 'table') {
+      const items = block.content.rows.map(({ cells }) => [oneLine(cells[0]), markup(cells[1])]).filter(([k, v]) => k || v)
+      if (items.length) out.push({ type: 'facts', items })
+    } else if (block.type === 'heading') {
+      const text = oneLine(block.content)
+      if (text) out.push({ type: 'h', text, ...(block.props.level === 2 && { big: true }) })
+    } else if (block.type === 'photo') {
+      const { image, caption, w, h } = block.props
+      out.push({ type: 'image', src: photoFile(image), alt: caption, caption, ...(w && h ? { w, h } : {}) })
+    } else if (block.type === 'card') {
+      out.push({ type: 'card', url: block.props.url, title: block.props.title || new URL(block.props.url).hostname })
+    } else {
+      const text = markup(block.content)
+      if (!text) { last = block.type; return }
+      if (block.type === 'bulletListItem') {
+        if (last === 'bulletListItem' && out.at(-1)?.type === 'list') out.at(-1).items.push(text)
+        else out.push({ type: 'list', items: [text] })
+      } else out.push({ type: block.type === 'notice' ? 'note' : 'text', text })
+    }
+    last = block.type
+  })
+  return out
+}
+
+// ---- 保存する形にする。publish のときは、サイトに出せる中身がそろっているかも確かめる
+const percent = (n) => (Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n))) : 50)
+export function draftOf(form, blocks, publish) {
+  const title = form.title.trim(), text = form.text.trim()
+  if (!title) throw new Error('タイトルを書いてください。')
+  if (title.length > MAX.title) throw new Error(`タイトルは${MAX.title}文字までにしてください。`)
+  if (text.length > MAX.text) throw new Error(`ひとことは${MAX.text}文字までにしてください。`)
+  if (!DATE.test(form.date)) throw new Error('日付を選んでください。')
+  const url = form.url.trim() ? safeUrl(form.url) : ''
+  if (form.url.trim() && !url) throw new Error('記事のアドレスは、https:// から始まるものを入れてください。')
+  const body = cleanBlocks(blocks)
+  const bodyJson = JSON.stringify(body)
+  if (bodyJson.length > MAX.body) throw new Error('本文が長すぎます。いくつかの記事に分けてください。')
+  const mode = form.mode === 'article' ? 'article' : 'link'
+  if (publish) {
+    if (mode === 'link' && !url) throw new Error('記事のアドレスを入れてください。')
+    if (mode === 'article' && !siteBlocks(body).length) throw new Error('本文を書いてください。')
+  }
+  const draft = { kind: 'news', date: form.date, title, text, mode, url, cover: PHOTO_ID.test(form.cover) || PERSON.test(form.cover) ? form.cover : '', coverX: percent(form.coverX), coverY: percent(form.coverY), bodyJson }
+  if (photosOf(draft).length > PHOTOS_MAX) throw new Error(`写真は、1つの記事に${PHOTOS_MAX}枚までです。`)
+  return draft
+}
+// 公開用の写し。選んでいるほう（外の記事か、自分で書いた本文か）だけを入れる
+export function publishedOf(draft) {
+  if (draft.kind === 'event') return draft
+  const { mode, url, bodyJson, ...rest } = draft
+  return { ...rest, url: mode === 'link' ? url : '', bodyJson: mode === 'article' ? bodyJson : '' }
+}
+
+// ---- イベントの紹介。日にち・時間・名前はGoogleカレンダーのもので、ここでは変えない
+export const TONES = [['red', '赤'], ['blue', '青'], ['yellow', '黄']]
+const EVENT = { label: 40, status: 10, buttons: 3 }
+export const EVENT_MAX = EVENT
+
+// 同じ会は、だれが書きはじめても同じ番号になる。2つの画面で同時に作っても、2つに分かれない
+// 記事のアドレスになる番号（news/20270108-ab12cd.html）
+export const newsId = (date) => `${`${date}-01`.slice(0, 10).replaceAll('-', '')}-${[...crypto.getRandomValues(new Uint8Array(6))].map((n) => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join('')}`
+export async function eventId(key) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20)
+}
+export function eventDraftOf(form, blocks, today) {
+  const buttons = form.buttons.filter((b) => b.label.trim() || b.url.trim()).map((b) => ({ label: b.label.trim(), url: safeUrl(b.url) }))
+  if (buttons.some((b) => !b.label || !b.url)) throw new Error('ボタンには、文字と、https:// から始まるアドレスの両方を入れてください。')
+  if (buttons.length > EVENT.buttons) throw new Error(`ボタンは${EVENT.buttons}つまでです。`)
+  const days = {}
+  Object.entries(form.days).sort().forEach(([day, d]) => {
+    const status = (d.status || '').trim().slice(0, EVENT.status), own = cleanBlocks(d.blocks), written = siteBlocks(own).length > 0
+    if (day >= today && (status || written)) days[day] = { ...(status && { status }), ...(written && { blocks: own }) } // 終わった日の分は消す
+  })
+  const bodyJson = JSON.stringify(cleanBlocks(blocks))
+  const daysJson = JSON.stringify(days)
+  if (bodyJson.length > MAX.body || daysJson.length > MAX.body) throw new Error('文章が長すぎます。')
+  const draft = { kind: 'event', title: form.title.slice(0, MAX.title), names: form.names, base: form.base, tone: form.tone, person: form.person, bodyJson, buttonsJson: JSON.stringify(buttons), daysJson }
+  if (photosOf(draft).length > PHOTOS_MAX) throw new Error(`写真は、1つの会に${PHOTOS_MAX}枚までです。`)
+  return draft
+}
+// 公開中の記事を、サイトの js/cms-data.js と同じ形にする（tools/update_cms.py と同じ結果になる）
+export function siteItem(d) {
+  if (d.kind === 'news') {
+    const blocks = d.url ? null : siteBlocks(parseBody(d.bodyJson))
+    return { id: d.id, date: d.date, title: d.title, text: d.text, ...(d.cover && { image: coverOf(d) }), ...(d.url ? { url: d.url } : { blocks }) }
+  }
+  const days = Object.fromEntries(Object.entries(JSON.parse(d.daysJson)).map(([day, v]) => [day, { ...(v.status && { status: v.status }), ...(v.blocks && { blocks: siteBlocks(cleanBlocks(v.blocks)) }) }]))
+  return { id: d.id, names: d.names, base: d.base, tone: d.tone, person: d.person, blocks: siteBlocks(parseBody(d.bodyJson)), buttons: JSON.parse(d.buttonsJson), days }
+}
+
+// ---- サイトの形のブロックを、エディタの形に戻す。いま出ている紹介を、続きから直せるようにするため
+const unstar = (s) => s.replace(/\u2060/g, '')
+function inlineOf(text) {
+  const out = []
+  text.split(/(\*\*.+?\*\*)/).forEach((part) => {
+    const strong = /^\*\*(.+)\*\*$/.exec(part)
+    const styles = strong ? { bold: true } : {}
+    const body = strong ? strong[1] : part
+    let at = 0
+    for (const m of body.matchAll(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g)) {
+      if (m.index > at) out.push({ type: 'text', text: unstar(body.slice(at, m.index)), styles })
+      out.push({ type: 'link', href: m[2], content: [{ type: 'text', text: unstar(m[1]), styles }] })
+      at = m.index + m[0].length
+    }
+    if (at < body.length) out.push({ type: 'text', text: unstar(body.slice(at)), styles })
+  })
+  return out
+}
+export function editorBlocks(site) {
+  return cleanBlocks(site.flatMap((b) => {
+    if (b.type === 'text') return [{ type: 'paragraph', content: inlineOf(b.text) }]
+    if (b.type === 'h') return [{ type: 'heading', props: { level: b.big ? 2 : 3 }, content: inlineOf(b.text) }]
+    if (b.type === 'note') return [{ type: 'notice', content: inlineOf(b.text) }]
+    if (b.type === 'list') return b.items.map((t) => ({ type: 'bulletListItem', content: inlineOf(t) }))
+    if (b.type === 'image') return [{ type: 'photo', props: { image: /^assets\/news\/(\w{20})\.jpg$/.exec(b.src)?.[1], caption: b.caption, w: b.w, h: b.h } }]
+    if (b.type === 'card') return [{ type: 'card', props: { url: b.url, title: b.title } }]
+    if (b.type === 'facts') return [{ type: 'table', content: { type: 'tableContent', rows: b.items.map(([k, v]) => ({ cells: [inlineOf(k), inlineOf(v)] })) } }]
+    return []
+  }))
+}
+// カレンダーのイベント（js/home.js の eventOf）から、書きはじめの内容を作る
+export function eventStart(e, sameName) {
+  const days = {}
+  Object.entries(e.dates).forEach(([day, d]) => {
+    if (d.status || d.blocks?.length) days[day] = { status: d.status || '', blocks: editorBlocks(d.blocks || []) }
+  })
+  return {
+    form: { title: e.heading, names: [sameName(e.name)], base: e.base, tone: e.fixed.tone, person: e.fixed.person, buttons: e.post.buttons.slice(0, EVENT.buttons), days },
+    blocks: e.post.written ? editorBlocks(e.post.blocks) : [],
+  }
+}

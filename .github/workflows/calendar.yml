@@ -1,29 +1,75 @@
-# 1時間ごとにGoogleカレンダーを読み、変わっていたらサイトを更新する
-name: カレンダーの更新
+# 1時間ごとに、Googleカレンダーと管理画面のニュースを読み、変わっていたらサイトを更新する
+name: カレンダーとニュースの更新
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
 permissions:
-  contents: write
-  pages: write
+  contents: read
+concurrency:
+  group: update-site
 jobs:
-  update:
+  # 1. ファイルを作る。片方が失敗しても、もう片方は保存する
+  files:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+      calendar: ${{ steps.calendar.outcome }}
+      cms: ${{ steps.cms.outcome }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install python-dateutil==2.9.0.post0
-      - run: python tools/update_calendar.py
-      - name: 変わっていたら保存して公開する
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: カレンダー
+        id: calendar
+        continue-on-error: true
         run: |
-          git diff --quiet -- js/calendar-data.js && exit 0
+          pip install python-dateutil==2.9.0.post0
+          python tools/update_calendar.py
+      - name: ニュース
+        id: cms
+        continue-on-error: true
+        run: python tools/update_cms.py
+      - name: 変わっていたら保存する
+        id: save
+        run: |
+          git add js/calendar-data.js
+          for path in js/cms-data.js news assets/news; do
+            # 記事が全部なくなったときは、消えたことも保存する
+            if [ -e "$path" ] || [ -n "$(git ls-files "$path")" ]; then git add -A "$path"; fi
+          done
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "カレンダーを更新" -- js/calendar-data.js
+          git commit -m "カレンダーとニュースを更新"
           git push
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  # 2. 公開先へ送る。サーバーへ移すときは、この publish だけを差しかえる
+  publish:
+    needs: files
+    if: needs.files.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+    steps:
+      - name: GitHub Pagesを作り直す
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+
+  # 3. どちらかが失敗していたら、赤い印にして知らせる
+  report:
+    needs: files
+    if: needs.files.outputs.calendar != 'success' || needs.files.outputs.cms != 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CALENDAR: ${{ needs.files.outputs.calendar }}
+          CMS: ${{ needs.files.outputs.cms }}
+        run: |
+          echo "カレンダー: $CALENDAR / ニュース: $CMS（success でないほうは、前の内容のまま）"
+          exit 1

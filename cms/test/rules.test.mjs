@@ -1,0 +1,155 @@
+import test, { after, before, beforeEach } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, setLogLevel, Timestamp, updateDoc, writeBatch } from 'firebase/firestore'
+
+setLogLevel('silent') // 断られるのを確かめる試験なので、その知らせは出さない
+let env
+const ID = 'a'.repeat(20)
+const google = (email, extra = {}) => ({ email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra })
+const as = (uid, token) => env.authenticatedContext(uid, token).firestore()
+const editor = () => as('ed', google('ed@example.com'))
+const anon = () => env.unauthenticatedContext().firestore()
+const draft = (patch = {}) => ({ kind: 'news', date: '2026-06', title: '題', text: 'ひとこと', mode: 'link', url: 'https://example.com/a', cover: '', coverX: 50, coverY: 50, bodyJson: '[]', revision: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: 'ed', ...patch })
+const live = (patch = {}) => ({ kind: 'news', date: '2026-06', title: '題', text: 'ひとこと', url: 'https://example.com/a', cover: '', coverX: 50, coverY: 50, bodyJson: '', revision: 1, createdAt: serverTimestamp(), publishedAt: serverTimestamp(), showAt: serverTimestamp(), ...patch })
+// ログインしていない人が、公開中のものを読む。tools/update_cms.py と同じ読み方
+// （SDKは1つの接続を使い回し、ルールの request.time が接続したときのままになるので、時刻で絞る試験には使えない）
+const shown = async () => {
+  const where = { fieldFilter: { field: { fieldPath: 'showAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: new Date(Date.now() - 5).toISOString() } } }
+  const r = await fetch('http://127.0.0.1:8188/v1/projects/demo-tewatashi/databases/(default)/documents:runQuery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'published' }], where } }) })
+  if (!r.ok) throw new Error(`公開中のものを読めない: ${await r.text()}`)
+  return (await r.json()).filter((row) => row.document).length
+}
+const both = (db, d, p, id = ID) => { const b = writeBatch(db); b.set(doc(db, 'drafts', id), d); b.set(doc(db, 'published', id), p); return b.commit() }
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-tewatashi', firestore: { host: '127.0.0.1', port: 8188, rules: readFileSync('../firestore.rules', 'utf8') } })
+})
+beforeEach(async () => {
+  await env.clearFirestore()
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'editors', 'ed@example.com'), { role: 'editor' }))
+})
+after(async () => { await env?.clearFirestore(); await env?.cleanup() })
+
+test('編集者のほかは、下書きを読めず、何も書けない', async () => {
+  await assertSucceeds(both(editor(), draft(), live()))
+  const others = [anon(), as('no', google('no@example.com')), as('ed', google('ed@example.com', { email_verified: false })), as('ed', google('ed@example.com', { firebase: { sign_in_provider: 'password' } }))]
+  for (const db of others) {
+    await assertFails(getDoc(doc(db, 'drafts', ID)))
+    await assertFails(getDocs(collection(db, 'drafts')))
+    await assertFails(setDoc(doc(db, 'drafts', 'b'.repeat(20)), draft()))
+    await assertFails(both(db, draft({ revision: 2 }), live({ revision: 2 })))
+    await assertFails(deleteDoc(doc(db, 'published', ID)))
+    await assertFails(deleteDoc(doc(db, 'drafts', ID)))
+    await assertSucceeds(getDoc(doc(db, 'published', ID)))
+    await assertFails(getDocs(collection(db, 'published')))
+  }
+  if (await shown() !== 1) throw new Error('公開中の記事を読めない')
+})
+test('編集者の登録は、本人の分だけ見える。だれも足せない', async () => {
+  await assertSucceeds(getDoc(doc(editor(), 'editors', 'ed@example.com')))
+  await assertFails(getDocs(collection(editor(), 'editors')))
+  await assertFails(getDoc(doc(as('no', google('no@example.com')), 'editors', 'ed@example.com')))
+  for (const db of [editor(), as('no', google('no@example.com'))]) await assertFails(setDoc(doc(db, 'editors', 'no@example.com'), { role: 'editor' }))
+  await assertFails(deleteDoc(doc(editor(), 'editors', 'ed@example.com')))
+  await assertFails(setDoc(doc(editor(), 'other', 'x'), { a: 1 }))
+})
+test('下書き：revision は1から1つずつ。古い画面からは上書きできない', async () => {
+  const db = editor(), ref = doc(db, 'drafts', ID)
+  await assertFails(setDoc(ref, draft({ revision: 2 })))
+  await assertSucceeds(setDoc(ref, draft()))
+  const createdAt = (await getDoc(ref)).data().createdAt
+  await assertSucceeds(setDoc(ref, draft({ title: '新', revision: 2, createdAt })))
+  for (const revision of [1, 2, 4]) await assertFails(setDoc(ref, draft({ title: '古', revision, createdAt })))
+  await assertFails(setDoc(ref, draft({ revision: 3 }))) // 作った日時は変えられない
+  await assertSucceeds(setDoc(ref, draft({ revision: 3, createdAt })))
+})
+test('公開：最新の下書きと同じ内容だけを出せる', async () => {
+  const db = editor(), pub = doc(db, 'published', ID)
+  await assertFails(setDoc(pub, live())) // 下書きがない
+  await assertFails(both(db, draft(), live({ title: 'ちがう題' })))
+  await assertFails(both(db, draft(), live({ url: 'https://example.com/other' })))
+  await assertSucceeds(both(db, draft(), live()))
+  const createdAt = (await getDoc(pub)).data().createdAt
+  await assertSucceeds(setDoc(doc(db, 'drafts', ID), draft({ title: '直し中', revision: 2, createdAt })))
+  await assertFails(setDoc(pub, live({ revision: 1, createdAt }))) // 古い内容での公開
+  await assertFails(both(db, draft({ revision: 2, createdAt }), live({ revision: 2, createdAt })))
+  if ((await getDoc(doc(anon(), 'published', ID))).data().title !== '題') throw new Error('下書きの内容が公開用に出ている')
+  await assertSucceeds(both(db, draft({ title: '直した', revision: 3, createdAt }), live({ title: '直した', revision: 3, createdAt })))
+})
+test('公開：選んでいないほうの中身は出せない', async () => {
+  const db = editor(), body = '[{"type":"paragraph","content":[]}]'
+  await assertFails(both(db, draft({ bodyJson: body }), live({ bodyJson: body })))
+  await assertFails(both(db, draft({ mode: 'article', bodyJson: body }), live({ bodyJson: body })))
+  await assertSucceeds(both(db, draft({ mode: 'article', bodyJson: body }), live({ url: '', bodyJson: body })))
+  await assertFails(both(db, draft({ url: '' }), live({ url: '' }), 'c'.repeat(20)))
+})
+test('決めた項目と長さのほかは、書けない', async () => {
+  const db = editor()
+  const bad = [{ title: '' }, { title: 'あ'.repeat(61) }, { text: 'あ'.repeat(81) }, { date: '2026-13' }, { date: '2026-6' }, { date: '2026-06-32' }, { cover: '../x' }, { cover: 'person:a:pink' }, { cover: 'person:../a:red' }, { coverX: 101 }, { coverY: 1.5 }, { url: 'http://example.com' }, { url: 'javascript:alert(1)' }, { url: 'https://a b' },
+    { bodyJson: 'a'.repeat(100001) }, { bodyJson: [] }, { mode: 'x' }, { kind: 'event' }, { kind: 'page' }, { phone: '090' }, { updatedBy: 'someone' }, { revision: 1.5 }, { revision: '1' }]
+  for (const patch of bad) await assertFails(setDoc(doc(db, 'drafts', ID), draft(patch)))
+  await assertFails(setDoc(doc(db, 'drafts', 'short'), draft()))
+  await assertFails(both(db, draft(), live({ updatedBy: 'ed' })))
+  await assertFails(both(db, draft({ cover: 'c'.repeat(20) }), live()))
+  await assertSucceeds(both(db, draft({ date: '2027-01-08', text: '', cover: 'c'.repeat(20) }), live({ date: '2027-01-08', text: '', cover: 'c'.repeat(20) }), '20270108-ab12cd'))
+  await assertSucceeds(setDoc(doc(db, 'drafts', ID), draft({ title: 'あ'.repeat(60), text: '', url: '' })))
+})
+test('公開中の下書きは消せない。公開をやめたら消せる', async () => {
+  const db = editor()
+  await both(db, draft(), live())
+  await assertFails(deleteDoc(doc(db, 'drafts', ID)))
+  await assertSucceeds(deleteDoc(doc(db, 'published', ID)))
+  await assertFails(getDoc(doc(anon(), 'drafts', ID)))
+  await assertSucceeds(deleteDoc(doc(db, 'drafts', ID)))
+})
+test('イベントの紹介：決めた形だけを、最新の下書きのまま出せる', async () => {
+  const db = editor()
+  const base = { kind: 'event', title: '会', names: ['会'], base: '', tone: 'red', person: 'tea-time', bodyJson: '[]', buttonsJson: '[]', daysJson: '{}', revision: 1, createdAt: serverTimestamp() }
+  const d = (patch = {}) => ({ ...base, updatedAt: serverTimestamp(), updatedBy: 'ed', ...patch }), p = (patch = {}) => ({ ...base, publishedAt: serverTimestamp(), showAt: serverTimestamp(), ...patch })
+  await assertFails(both(as('no', google('no@example.com')), d({ updatedBy: 'no' }), p()))
+  for (const patch of [{ names: [] }, { names: 'x' }, { tone: 'pink' }, { person: '../x' }, { date: '2027-01-15' }, { mode: 'link' }, { phone: '090' }, { buttonsJson: 'a'.repeat(8001) }]) await assertFails(setDoc(doc(db, 'drafts', ID), d(patch)))
+  for (const patch of [{ names: ['ほか'] }, { tone: 'blue' }, { bodyJson: '[1]' }, { daysJson: '{"a":1}' }, { buttonsJson: '[1]' }, { person: 'map' }]) await assertFails(both(db, d(), p(patch)))
+  await assertSucceeds(both(db, d(), p()))
+  const createdAt = (await getDoc(doc(db, 'drafts', ID))).data().createdAt
+  await assertFails(setDoc(doc(db, 'drafts', ID), d({ createdAt }))) // 古い画面
+})
+test('予約：その日時まで、編集者のほかはだれも読めない', async () => {
+  const db = editor(), later = Timestamp.fromMillis(Date.now() + 2000)
+  await assertFails(both(db, draft(), live({ showAt: Timestamp.fromMillis(Date.now() - 60e3) }))) // 前の日時にはできない
+  await assertSucceeds(both(db, draft(), live({ showAt: later })))
+  await assertFails(getDoc(doc(anon(), 'published', ID)))
+  if (await shown()) throw new Error('予約中の記事が読めている')
+  await assertSucceeds(getDocs(collection(db, 'published')))
+  await new Promise((r) => setTimeout(r, 2300))
+  await assertSucceeds(getDoc(doc(anon(), 'published', ID)))
+  if (await shown() !== 1) throw new Error('日時を過ぎても読めない')
+})
+test('写真：編集者だけが入れられて、公開するまで外からは読めない', async () => {
+  const db = editor(), ref = doc(db, 'images', ID)
+  const photo = (patch = {}) => ({ data: '/9j/4AAQ', open: false, createdAt: serverTimestamp(), createdBy: 'ed', ...patch })
+  for (const other of [anon(), as('no', google('no@example.com'))]) await assertFails(setDoc(doc(other, 'images', ID), photo({ createdBy: 'no' })))
+  for (const patch of [{ open: true }, { data: 'PHN2Zz4=' }, { data: '/9j/<' }, { data: `/9j/${'a'.repeat(950000)}` }, { name: 'x' }, { createdBy: 'x' }]) await assertFails(setDoc(ref, photo(patch)))
+  await assertSucceeds(setDoc(ref, photo({ data: `/9j/${'a'.repeat(900000)}` })))
+  await assertSucceeds(getDoc(ref)); await assertFails(getDoc(doc(anon(), 'images', ID)))
+  await assertFails(updateDoc(ref, { data: '/9j/x' })); await assertFails(updateDoc(ref, { open: true, data: '/9j/x' }))
+  await assertFails(updateDoc(doc(anon(), 'images', ID), { open: true }))
+  await assertSucceeds(updateDoc(ref, { open: true }))
+  await assertSucceeds(getDoc(doc(anon(), 'images', ID))); await assertFails(getDocs(collection(anon(), 'images')))
+  await assertFails(updateDoc(ref, { open: false })); await assertFails(deleteDoc(ref))
+})
+test('表紙のイラスト。更新の鍵は、編集者だけが読めて、だれも書けない', async () => {
+  const db = editor(), cover = 'person:tea-time:red'
+  await assertSucceeds(both(db, draft({ cover }), live({ cover })))
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'settings', 'update'), { repo: 'a/b', token: 'x' }))
+  await assertSucceeds(getDoc(doc(db, 'settings', 'update')))
+  for (const other of [anon(), as('no', google('no@example.com')), as('ed', google('ed@example.com', { email_verified: false }))]) await assertFails(getDoc(doc(other, 'settings', 'update')))
+  await assertFails(setDoc(doc(db, 'settings', 'update'), { repo: 'a/b', token: 'y' })); await assertFails(getDocs(collection(db, 'settings')))
+})
+test('公開をやめたしるし：編集者だけが、いまの時刻で書ける', async () => {
+  const ref = (db, id = ID) => doc(db, 'gone', id)
+  for (const other of [anon(), as('no', google('no@example.com'))]) await assertFails(setDoc(ref(other), { at: serverTimestamp() }))
+  await assertFails(setDoc(ref(editor()), { at: Timestamp.fromMillis(0) })); await assertFails(setDoc(ref(editor()), { at: serverTimestamp(), title: 'x' })); await assertFails(setDoc(ref(editor(), 'x'), { at: serverTimestamp() }))
+  await assertSucceeds(setDoc(ref(editor()), { at: serverTimestamp() })); await assertSucceeds(setDoc(ref(editor()), { at: serverTimestamp() }))
+  await assertSucceeds(getDocs(collection(anon(), 'gone'))); await assertFails(deleteDoc(ref(editor())))
+})
