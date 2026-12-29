@@ -1,0 +1,29 @@
+# 1時間ごとにGoogleカレンダーを読み、変わっていたらサイトを更新する
+name: カレンダーの更新
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install python-dateutil==2.9.0.post0
+      - run: python tools/update_calendar.py
+      - name: 変わっていたら保存して公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- js/calendar-data.js && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "カレンダーを更新" -- js/calendar-data.js
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
