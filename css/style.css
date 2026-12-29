@@ -3075,3 +3075,8 @@ body:has(.sheet[open]) {
     font-size: 22px;
   }
 }
+
+/* 「てわたし」を途中で改行しない（js/site.js が全ページの「てわたし」に付ける） */
+.keep {
+  white-space: nowrap;
+}
