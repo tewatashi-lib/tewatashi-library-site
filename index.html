@@ -125,7 +125,38 @@ try {
 <div class="first-view">
 <section class="top">
 <div class="rel">
-<img width="1783" height="882" class="heroimg" src="assets/images/hero.jpg" alt="緑のじゅうたんの館内。寝ころんで本を読む人、ハンモックに座る人、本棚の前で本をてわたす人が、白い切り絵で描かれている">
+<script>
+// 最初の画面の背景。開くたびに変わり、すぐ前と同じものは出ない。足すときは、下に1行ふやす
+// 1つにつき画像は2枚。横長（1783×882）と、スマホ用の縦長（936×1560、名前の終わりが -sp.webp）
+// 数字は、タブレットで横長の左右のどこを見せるか（0%が左の端、100%が右の端）
+(() => {
+  const list = [
+    ['hero.jpg', '85.5%', '寝ころんで本を読む人、ハンモックに座る人、本棚の前で本をてわたす人'],
+    ['hero-reach.webp', '94%', '本棚の高いところの赤い本を取る人と、黄色い本をかかえて指をさす子ども'],
+    ['hero-hammock.webp', '90%', 'ハンモックで、赤い本を胸にだいて目をとじる人'],
+    ['hero-story.webp', '46%', '月と星の絵本を読み聞かせる人と、床に座って聞く2人の子ども'],
+    ['hero-planes.webp', '50%', '紙飛行機を折る人、飛ばす子ども、ハンモックから見ている人'],
+    ['hero-music.webp', '13%', 'ピアノをひく人、タンバリンをたたく人、踊る人'],
+  ];
+  let last;
+  try { last = localStorage.getItem('hero'); } catch (e) {}
+  const rest = list.filter(([file]) => file !== last);
+  const [file, x, who] = rest[Math.floor(Math.random() * rest.length)];
+  try { localStorage.setItem('hero', file); } catch (e) {}
+  const picture = document.createElement('picture');
+  const phone = document.createElement('source');
+  phone.media = '(max-width: 600px)';
+  phone.srcset = 'assets/images/' + file.replace(/\.\w+$/, '-sp.webp');
+  const img = new Image(1783, 882);
+  img.className = 'heroimg';
+  img.alt = `緑のじゅうたんの館内。${who}が、白い切り絵で描かれている`;
+  img.style.setProperty('--x', x);
+  picture.append(phone, img);
+  img.src = 'assets/images/' + file;
+  document.currentScript.after(picture);
+})();
+</script>
+<noscript><picture><source media="(max-width: 600px)" srcset="assets/images/hero-sp.webp"><img width="1783" height="882" class="heroimg" src="assets/images/hero.jpg" alt="緑のじゅうたんの館内。寝ころんで本を読む人、ハンモックに座る人、本棚の前で本をてわたす人が、白い切り絵で描かれている"></picture></noscript>
 </div>
 <div class="top-copy">
 <h1 class="lead"><span class="nb">いつもの図書館で、</span><span class="nb">いつもと違う出会いを。</span></h1>

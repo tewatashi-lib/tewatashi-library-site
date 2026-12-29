@@ -3068,7 +3068,7 @@ body:has(.sheet[open]) {
     max-height: 94vw;
   }
   .heroimg {
-    object-position: 85.5% 100%;
+    object-position: var(--x, 85.5%) 100%;
   }
 }
 @media (max-width: 860px) {
@@ -3077,7 +3077,7 @@ body:has(.sheet[open]) {
     max-height: 94vw; /* これより高くすると、左の人の本が切れる */
   }
   .heroimg {
-    object-position: 85.5% 100%;
+    object-position: var(--x, 85.5%) 100%;
   }
   .top-copy {
     margin-top: -20px;
@@ -3092,6 +3092,29 @@ body:has(.sheet[open]) {
   }
   .open-band b {
     font-size: 22px;
+  }
+}
+/* スマホ。縦長の画像を言葉の後ろまで敷き、言葉はじゅうたんの上に置く */
+@media (max-width: 600px) {
+  .first-view .top {
+    position: relative;
+    min-height: 126vw; /* これより低くすると、上の人の頭や本が切れる */
+  }
+  .first-view .rel {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .heroimg {
+    object-position: 50% 100%;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .top-copy {
+    justify-content: flex-end;
+    margin-top: 0;
+    padding-bottom: 4vw;
   }
 }
 
