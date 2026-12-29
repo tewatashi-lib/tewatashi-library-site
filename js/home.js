@@ -353,7 +353,9 @@ ${hallOf(x)}${postBody(x, n)}`);
     };
 
     // つぎに開く日を、はじめから選んでおく。今日の開館が終わっていたら、明日から探す
-    let picked = firstOpen(openToday ? today : today + DAY, today + 90 * DAY) ?? today;
+    // スマホの窓を開いているときに出し直したら、その日のまま
+    const popup = $('day-sheet');
+    let picked = popup.open ? Number(popup.dataset.picked) : firstOpen(openToday ? today : today + DAY, today + 90 * DAY) ?? today;
     const thisMonth = now.getUTCMonth();
     const monthOf = (x) => (new Date(x).getUTCFullYear() - Y) * 12 + new Date(x).getUTCMonth();
     let shown = monthOf(picked);
@@ -380,12 +382,36 @@ ${hallOf(x)}${postBody(x, n)}`);
         onPick: (x) => {
           picked = x;
           draw();
+          if (narrow.matches) openPopup();
         },
       });
-      detail();
+      detail($('open-detail'));
+      if (popup.open) detail($('day-detail'));
     };
 
-    const detail = () => {
+    // スマホでは、日にちを押すと、その日の予定が窓で出る。カレンダーの下には並べない（css/style.css の .day-sheet）
+    const narrow = window.matchMedia('(max-width: 860px)');
+    const openPopup = () => {
+      popup.dataset.picked = picked;
+      detail($('day-detail'));
+      // 「戻る」で、窓だけを閉じられるようにする
+      history.pushState({ day: true }, '');
+      popup.showModal();
+      popup.scrollTop = 0;
+    };
+    popup.addEventListener('click', (e) => {
+      if (e.target === popup) popup.close();
+    }, { signal });
+    $('day-close').addEventListener('click', () => popup.close(), { signal });
+    popup.addEventListener('close', () => {
+      if (history.state?.day) history.back();
+      grid.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }, { signal });
+    window.addEventListener('popstate', () => {
+      if (popup.open && !history.state?.day && !history.state?.sheet) popup.close();
+    }, { signal });
+
+    const detail = (box) => {
       const x = picked;
       const open = isOpen(x);
       const title = el('h3', '', fullLabel(x));
@@ -424,7 +450,7 @@ ${hallOf(x)}${postBody(x, n)}`);
       });
       const more = el('a', 'btn', open ? '本の借り方・返し方' : '空いている日を見る');
       more.href = open ? 'borrow.html' : 'rental.html#vacancy';
-      $('open-detail').replaceChildren(
+      box.replaceChildren(
         title,
         big,
         open

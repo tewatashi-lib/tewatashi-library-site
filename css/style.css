@@ -2636,7 +2636,7 @@ a[target='_blank']:not(:has(.insta-mark)):not(.toc-list a)::after,
   font-size: 14px;
   line-height: 1.8;
 }
-body:has(.sheet[open]) {
+body:has(.sheet[open], .day-sheet[open]) {
   overflow: hidden;
 }
 @media (max-width: 860px) {
@@ -3391,6 +3391,57 @@ body:has(.sheet[open]) {
 .nav .nav-sub a:hover {
   background: #587221;
   color: #ffffff;
+}
+/* スマホで日にちを押したときに、下から出る予定の窓 */
+.day-sheet {
+  box-sizing: border-box;
+  width: min(520px, 100vw);
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  margin: auto auto 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: #fbf4e2;
+  color: #1c1c1a;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.day-sheet::backdrop {
+  background: rgba(28, 28, 26, 0.6);
+}
+.day-sheet .vac-detail {
+  padding: 20px 22px 24px;
+  border-radius: 0;
+}
+.day-sheet h3 {
+  justify-content: flex-start;
+  min-height: 44px;
+  padding-right: 92px; /* 右上の「とじる」の分 */
+}
+.day-sheet .btn-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+}
+.day-sheet[open] {
+  animation: dayUp 0.22s ease-out;
+}
+@keyframes dayUp {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .day-sheet[open] {
+    animation: none;
+  }
+}
+@media (max-width: 860px) {
+  .open-cal .vac-side {
+    display: none;
+  }
 }
 /* なんのカレンダーかの説明 */
 .cal-what {
