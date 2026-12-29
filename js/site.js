@@ -16,6 +16,11 @@
 
   button.addEventListener('click', toggleMenu);
   menu.addEventListener('click', toggleMenu);
+  // 「はじめての方へ」の下に出る行き先は、Escキーでも閉じられる
+  const group = header.querySelector('.nav-group');
+  window.addEventListener('keydown', (e) => e.key === 'Escape' && group.classList.add('is-closed'));
+  ['mouseleave', 'focusout'].forEach((name) => group.addEventListener(name, () => group.classList.remove('is-closed')));
+
   window.addEventListener('scroll', update, { passive: true });
   update();
 })();

@@ -3080,3 +3080,90 @@ body:has(.sheet[open]) {
 .keep {
   white-space: nowrap;
 }
+
+/* ===== はじめての方へ：図書館編・貸出スペース編 ===== */
+.edition {
+  display: table;
+  margin: 10px 0 0;
+  padding: 0.25em 0.8em;
+  border-radius: 6px;
+  background: #fffefa;
+  color: #1c1c1a;
+  font-size: 18px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.page-guide .fh-text .page-lead {
+  min-height: 0;
+}
+.edition-other {
+  margin: 18px 0 0;
+}
+.edition-other a {
+  color: #ffffff;
+}
+.edition-other a:focus-visible {
+  outline-color: #ffffff;
+}
+.edition-other a,
+.page-guide .sp a {
+  font-weight: 700;
+  text-underline-offset: 5px;
+}
+@media (min-width: 861px) {
+  .page-guide .fh-text h1 {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: clamp(30px, 3.7vw, 52px);
+    white-space: nowrap;
+  }
+  .edition {
+    margin: 0;
+    font-size: clamp(16px, 1.7vw, 24px);
+  }
+}
+
+/* ヘッダーの「はじめての方へ」に重ねると、下に2つの行き先が出る */
+.nav-group {
+  position: relative;
+  display: flex;
+}
+.nav-sub {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  visibility: hidden;
+  opacity: 0;
+  padding-top: 8px; /* 下へ動かすあいだに、閉じないようにする */
+  transform: translateX(-50%);
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+}
+.nav-group:hover .nav-sub,
+.nav-group:focus-within .nav-sub {
+  visibility: visible;
+  opacity: 1;
+}
+.nav-group.is-closed .nav-sub {
+  visibility: hidden;
+  opacity: 0;
+}
+.nav-sub ul {
+  margin: 0;
+  padding: 6px;
+  border: 2px solid #1c1c1a;
+  border-radius: 6px;
+  background: #ffffff;
+  list-style: none;
+}
+.nav .nav-sub a {
+  display: block;
+  padding: 10px 18px;
+  border-radius: 3px;
+}
+.nav .nav-sub a:hover {
+  background: #587221;
+  color: #ffffff;
+}
