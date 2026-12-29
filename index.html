@@ -28,8 +28,16 @@
 <script src="js/month-shelf.js" defer></script>
 <script src="js/guide.js" defer></script>
 <script src="js/home.js" defer></script>
+<!-- 開いたときの動き。1回の訪問につき1度だけ。動きを減らす設定の人と、記事のアドレスから来た人には出さない -->
+<script>
+try {
+  if (!sessionStorage.getItem('opened') && !location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('opening');
+  sessionStorage.setItem('opened', '1');
+} catch (e) {}
+</script>
 </head>
 <body class="page-home">
+<div class="opening-cover" aria-hidden="true"></div>
 
 
 <header class="header">
@@ -64,18 +72,63 @@
 </nav>
 
 </header>
+<script>
+// 開いたときの動き：真ん中のロゴが、ヘッダーのロゴの場所へ移る。収まったら、白が消えてページが見える
+(() => {
+  const root = document.documentElement;
+  const cover = document.querySelector('.opening-cover');
+  if (!root.classList.contains('opening')) return cover.remove();
+  const finish = () => {
+    cover.remove();
+    root.classList.remove('opening');
+    removeEventListener('keydown', finish);
+  };
+  // 押すか、キーを打つと、すぐに飛ばせる
+  cover.addEventListener('click', finish);
+  addEventListener('keydown', finish);
+
+  // いま見えているほうのロゴ（パソコンは四角、スマホは横長）と同じものを、真ん中に置く
+  const home = [...document.querySelectorAll('.tag img, .mlogo img')].find((img) => img.getClientRects().length);
+  if (!home) return finish();
+  const to = home.getBoundingClientRect();
+  const big = home.closest('.tag') ? Math.min(360, innerWidth * 0.64, innerHeight * 0.6) : Math.min(280, innerWidth * 0.72);
+  const scale = big / to.width;
+  const x = (innerWidth - big) / 2 - to.left;
+  const y = (innerHeight - to.height * scale) / 2 - to.top;
+  const logo = new Image();
+  logo.src = home.src;
+  logo.alt = '';
+  logo.style.cssText = `left: ${to.left}px; top: ${to.top}px; width: ${to.width}px; transform: translate(${x}px, ${y}px) scale(${scale})`;
+  const white = document.createElement('div');
+  cover.append(white, logo);
+
+  const STAY = 600; // 真ん中で止まっている時間
+  const MOVE = 600; // 移る時間
+  const FADE = 600; // 白が消える時間
+  const play = () => {
+    logo.animate({ transform: [logo.style.transform, 'none'] }, { delay: STAY, duration: MOVE, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'both' });
+    white.animate({ opacity: [1, 0] }, { delay: STAY + MOVE, duration: FADE, easing: 'ease-in-out', fill: 'both' }).onfinish = finish;
+    setTimeout(finish, STAY + MOVE + FADE + 900); // 描くのが遅い端末でも、ここでかならず終わる
+  };
+  // ロゴが届いてから動かす。0.8秒待っても届かなければ、出さずにページを見せる
+  const late = new Promise((_, reject) => setTimeout(reject, 800));
+  Promise.race([logo.decode(), late]).then(play).catch(finish);
+})();
+</script>
 
 <main>
 <div style="background: #587221 url(assets/images/carpet.jpg) 50% 0 / 560px auto">
-<section class="top" style="color: #FFFFFF; text-align: center">
+<div class="first-view">
+<section class="top">
 <div class="rel">
-<img width="1783" height="882" class="heroimg" src="assets/images/hero.jpg" alt="緑のじゅうたんの館内。寝ころんで本を読む人、ハンモックに座る人、本棚の前で本を手渡す人が、白い切り絵で描かれている" style="display: block; width: 100%; height: auto; aspect-ratio: 1000 / 465; object-fit: cover; object-position: 50% 100%; -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent 99%); mask-image: linear-gradient(to bottom, #000 80%, transparent 99%)">
+<img width="1783" height="882" class="heroimg" src="assets/images/hero.jpg" alt="緑のじゅうたんの館内。寝ころんで本を読む人、ハンモックに座る人、本棚の前で本をてわたす人が、白い切り絵で描かれている">
 </div>
-<div style="position: relative; padding: 0 5vw clamp(40px, 4.6vw, 66px)">
-<h1 class="lead" style="margin: -5.6vw 0 0; font-weight: 700; line-height: 1.45; letter-spacing: .01em"><span class="nb">いつもの図書館で、</span><span class="nb">いつもと違う出会いを。</span></h1>
-<p class="open-now"><span data-next="label">ひらく日</span><b data-next="open">火曜・金曜</b><span><span data-next="hours">11時〜17時</span>　入館無料</span></p>
+<div class="top-copy">
+<h1 class="lead"><span class="nb">いつもの図書館で、</span><span class="nb">いつもと違う出会いを。</span></h1>
 </div>
 </section>
+<p class="open-band"><span data-next="label">ひらく日</span><b data-next="open">火曜・金曜</b><span><span data-next="hours">11時〜17時</span>　入館無料</span></p>
+</div>
 
 <section class="storysec" style="color: #FFFFFF; overflow: hidden">
 <div class="lede wrap" style="padding: clamp(56px, 8.4vw, 122px) 0 clamp(64px, 7.6vw, 110px)">

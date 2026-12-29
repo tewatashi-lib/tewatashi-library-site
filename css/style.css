@@ -87,9 +87,6 @@ summary:focus-visible {
   gap: 48px 80px;
   align-items: start;
 }
-.lead {
-  font-size: min(4.4vw, 84px);
-}
 summary {
   list-style: none;
 }
@@ -1799,16 +1796,6 @@ a[target='_blank']:not(:has(.insta-mark)):not(.toc-list a)::after,
     transition: none;
   }
 }
-@media (min-width: 861px) and (max-height: 1600px) {
-  .top {
-    container-type: inline-size;
-  }
-  .top .heroimg {
-    aspect-ratio: auto !important;
-    height: clamp(36cqw, calc(100svh - 210px), 62cqw) !important;
-    object-position: 100% 100% !important;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .pl,
   .pr {
@@ -2055,14 +2042,6 @@ a[target='_blank']:not(:has(.insta-mark)):not(.toc-list a)::after,
   .two {
     grid-template-columns: minmax(0, 1fr);
     gap: 48px;
-  }
-  .lead {
-    font-size: 7.8vw;
-    margin-top: -20px !important;
-  }
-  .heroimg {
-    aspect-ratio: 100/92 !important;
-    object-position: 85.5% 100% !important;
   }
 }
 @media (min-width: 861px) and (max-height: 1600px) {
@@ -2963,5 +2942,136 @@ body:has(.sheet[open]) {
   .page-guide .fh {
     height: auto;
     min-height: 470px;
+  }
+}
+
+/* トップを開いたときの動き：真ん中のロゴが、ヘッダーのロゴの場所へ移る。動きは index.html にある */
+.opening-cover {
+  display: none;
+}
+.opening .opening-cover {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  /* 何かで止まっても、5秒後にはかならず消える */
+  animation: openingOut 0.4s ease 5s forwards;
+}
+.opening-cover:empty,
+.opening-cover div {
+  background: #ffffff;
+}
+.opening-cover div {
+  position: absolute;
+  inset: 0;
+}
+.opening-cover img {
+  position: absolute;
+  height: auto;
+  transform-origin: 0 0;
+  filter: brightness(0);
+}
+@keyframes openingOut {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* トップの最初の画面。ヘッダー（72px）と合わせて画面ちょうどの高さにし、
+   つぎの開館日の白い帯の下を、画面の下にそろえる。余った高さは、まず写真、つぎに言葉のまわりに配る */
+.first-view {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 72px);
+  min-height: calc(100svh - 72px);
+}
+.first-view .top {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  color: #ffffff;
+  text-align: center;
+}
+.first-view .rel {
+  flex: 1000 0 0px;
+  min-height: 30vw;
+  max-height: 62vw;
+}
+.heroimg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 100% 100%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent 99%);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent 99%);
+}
+.top-copy {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  margin-top: -5.6vw;
+  padding: 0 5vw 34px;
+}
+.lead {
+  margin: 0;
+  font-size: min(4.4vw, 84px);
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+}
+.open-band {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 2px 18px;
+  margin: 0;
+  padding: 14px 20px;
+  background: #fffefa;
+  color: #1c1c1a;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.open-band b {
+  font-size: 24px;
+  line-height: 1.4;
+}
+/* 縦長の大きな画面 */
+@media (min-width: 861px) and (max-aspect-ratio: 1) {
+  .first-view .rel {
+    max-height: 94vw;
+  }
+  .heroimg {
+    object-position: 85.5% 100%;
+  }
+}
+@media (max-width: 860px) {
+  .first-view .rel {
+    min-height: 70vw;
+    max-height: 94vw; /* これより高くすると、左の人の本が切れる */
+  }
+  .heroimg {
+    object-position: 85.5% 100%;
+  }
+  .top-copy {
+    margin-top: -20px;
+    padding-bottom: 28px;
+  }
+  .lead {
+    font-size: 7.8vw;
+  }
+  .open-band > span:first-child {
+    width: 100%;
+    text-align: center;
+  }
+  .open-band b {
+    font-size: 22px;
   }
 }
