@@ -115,9 +115,12 @@ npm run build   # cms/ を直したら、admin/ と js/live.js を作り直す
 
 `js/data.js` が `window.TEWATASHI` に入れている内容を、CMSから受け取ったデータに差しかえます。`js/home.js` はその形のデータを読んで表示します。
 
-## 公開するとき
+## 公開
 
-1. フォルダの中身を、サーバーの公開フォルダに置く
-2. アドレスが決まったら、10個のHTMLの先頭にある `og:image` の行を書きかえて有効にする（SNSで共有したときに画像が出ます）
+`https://tewatashi-lib.com` で公開しています。GitHubの組織 `tewatashi-lib` のGitHub Pagesで、`main` に上げると数分で変わります。
+
+- アドレスは `CNAME` に入っています（消さない）。ドメインはXserverドメインで管理し、DNSをGitHubへ向けています
+- SNSで共有したときの画像は `assets/images/ogp.jpg` です。各HTMLの `og:image` に、`https://` から書いてあります。アドレスを変えるときは、ここも直します
+- まだ検索には出しません（各HTMLの `noindex`）。検索に出すときに外します
 
 文字は Google Fonts の Zen Kaku Gothic New、地図は Google マップの埋め込みを使っています。どちらもインターネットにつながっているときに表示されます。
