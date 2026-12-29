@@ -1,5 +1,5 @@
 // トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、最近のてわたし。ページにないものは飛ばす
-const { esc, outside, blocksHtml, newsRow } = window.TEWATASHI_POST; // js/post.js
+const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, ASK } = window.TEWATASHI_POST; // js/post.js
 
 // ---- 映像：見えているあいだだけ、音なしで流す。動きを減らす設定の人には自動で流さない
 (() => {
@@ -99,8 +99,10 @@ const showShelf = () => {
         today: first ? e.today : '', // この日のお知らせ
         managed: e.managed, // 「公開：する」で書いた予定
         edited: e.edited, // カレンダーで最後に直した時刻（秒）
+        uid: e.uid, // カレンダーの予定の番号
         first, // カレンダーの説明を使う。管理画面であとから直していたら、そちらを使う
         note: e.note,
+        saved: { status: e.status, today: e.today },
         text: '',
       };
     }),
@@ -177,49 +179,25 @@ const showShelf = () => {
 
   // ---- イベントの紹介。ブロックを上から順に並べて、記事にする
   const sheet = $('event-sheet');
-  // カレンダーの「説明」欄の文章を、ブロックとボタンに分ける
-  const readNote = (note) => {
-    const blocks = [];
-    const buttons = [];
-    let fresh = true; // 空の行のあと。新しい段落にする
-    const add = (type, value) => {
-      const last = blocks[blocks.length - 1];
-      if (type === 'text') {
-        if (last?.type === 'text' && !fresh) last.text += `\n${value}`;
-        else blocks.push({ type, text: value });
-      } else if (type === 'h') blocks.push({ type, text: value });
-      else if (last?.type === type) last.items.push(value);
-      else blocks.push({ type, items: [value] });
-      fresh = false;
-    };
-    const nameOf = (url) => (/^https?:\/\/(www\.)?instagram\.com\//.test(url) ? 'Instagramで見る' : 'くわしく見る');
-    // 文章の途中のアドレスは、押せるようにする
-    const linked = (text) => text.replace(/https:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g, (url) => `[${url.split('/')[2]}](${url})`);
-    note.split('\n').forEach((line) => {
-      if (!line) return void (fresh = true);
-      if (/^https?:\/\/\S+$/.test(line)) return void buttons.push({ label: nameOf(line), url: line });
-      const heading = line.match(/^(?:[■◆●▼]\s*(.+)|【(.+)】)$/);
-      if (heading) return add('h', heading[1] || heading[2]);
-      const item = line.match(/^[・•]\s*(.+)$/);
-      if (item) return add('list', linked(item[1]));
-      const fact = line.match(/^([^：:。、「」]{1,12}?)\s*[：:]\s*(.+)$/);
-      if (fact && !/\d$|https?$/.test(fact[1])) {
-        if (/^https?:\/\/\S+$/.test(fact[2])) return void buttons.push({ label: fact[1], url: fact[2] });
-        return add('facts', [fact[1], linked(fact[2])]);
-      }
-      add('text', linked(line));
-    });
-    return { blocks, buttons };
+  // カレンダーに入らない写真は、文章がカレンダーで直されても残す
+  const photosIn = (blocks) => (blocks || []).filter((b) => b.type === 'image' && b.src.startsWith('assets/news/'));
+  // その日だけのお知らせ
+  const dayBlocks = (x, event) => {
+    const own = infoOf(event.title)?.dates?.[iso(x)]?.blocks || [];
+    if (!event.first || (own.length && oneLine(own) === tidy(event.today))) return own;
+    return [...(event.today ? [{ type: 'note', text: event.today }] : []), ...photosIn(own)];
   };
   // イベントの紹介の中身。オーナーがカレンダーの「説明」欄に書いたものがあれば、それを使う
   const postOf = (event) => {
     const info = infoOf(event.title);
-    const ask = [{ label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }];
-    if (info?.own && !(event.first && event.note)) return { written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
+    const ask = [ASK];
+    // 管理画面で直すと、カレンダーの説明も同じ文章になる。文章が同じあいだは、写真や太字の入った管理画面のほうを出す
+    const same = () => writeNote(info.own.blocks, info.own.buttons) === tidy(event.note);
+    if (info?.own && (!(event.first && event.note) || same())) return { own: true, written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
     const note = event.note ? readNote(event.note) : null;
     return {
       written: Boolean(note || info?.blocks),
-      blocks: note?.blocks || info?.blocks || [],
+      blocks: note ? [...note.blocks, ...photosIn(info?.own?.blocks)] : info?.blocks || [],
       buttons: note?.buttons.length ? note.buttons : info?.contact ? [info.contact] : ask,
       source: note ? null : info?.source,
     };
@@ -237,10 +215,9 @@ const showShelf = () => {
   };
   const postBody = (x, n) => {
     const event = eventsOf(x)[n];
-    const info = infoOf(event.title) || {};
     const post = postOf(event);
     const blocks = [
-      ...(event.today ? [{ type: 'note', text: event.today }] : (!event.first && info.dates?.[iso(x)]?.blocks) || []),
+      ...dayBlocks(x, event),
       ...(post.written ? post.blocks : [
         { type: 'text', text: event.text || 'くわしい内容は、いま準備しています。' },
         { type: 'text', text: '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。' },
@@ -280,6 +257,8 @@ ${hallOf(x)}${postBody(x, n)}`);
   };
 
   // 管理画面（admin/）が、いま出ている内容を知るための入口。サイトでは使わない
+  // カレンダーに、いま入っている内容
+  const calendarOf = (e) => ({ uid: e.uid || '', calendar: { status: e.saved?.status || '', today: e.saved?.today || '', note: e.note || '' } });
   window.TEWATASHI_PAGE = {
     sameName,
     countOf: (x) => eventsOf(x).length,
@@ -291,12 +270,12 @@ ${hallOf(x)}${postBody(x, n)}`);
       // 書き始めの内容。カレンダーの説明が出ている日は、それを入れておく
       const dates = { ...info?.dates };
       [{ day: x, e: event }, ...others].forEach(({ day, e }) => {
-        if (e.first) dates[iso(day)] = { status: e.status, blocks: e.today ? [{ type: 'note', text: e.today }] : [] };
+        if (e.first) dates[iso(day)] = { status: e.status, blocks: dayBlocks(day, e) };
       });
       return {
         x, n, day: iso(x), date: fullLabel(x), time: event.time, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
-        managed: Boolean(event.managed), first: event.first, edited: event.edited || 0, base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
-        post: postOf(event), dates, others: others.map(({ day, e }) => ({ date: fullLabel(day), time: e.time, name: e.title })),
+        managed: Boolean(event.managed), first: event.first, edited: event.edited || 0, ...calendarOf(event), base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
+        post: postOf(event), dates, others: others.map(({ day, e }) => ({ day: iso(day), date: fullLabel(day), time: e.time, name: e.title, managed: Boolean(e.managed), ...calendarOf(e) })),
       };
     },
   };

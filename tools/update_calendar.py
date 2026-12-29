@@ -258,6 +258,7 @@ def build(ics, today, known=()):
             event = {"title": title, "time": span}
             if e["public"]:
                 event["managed"] = True
+                event["uid"] = e["uid"]  # 管理画面が、カレンダーの同じ予定を直すため
                 event["edited"] = e["edited"]  # 管理画面と、あとから直したほうを出すため
                 if e["status"] is not None:
                     event["status"] = e["status"]

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { addEditor, addKey, DATA, exportNews, OUT, serve } from '../scripts/serve.mjs'
+import { addEditor, addKey, DATA, exportNews, gcal, OUT, serve } from '../scripts/serve.mjs'
 
 const SHOTS = process.env.SHOTS
+const LINE_END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
 const root = 'http://127.0.0.1:5191/', sub = `${root}tewatashi-library-site/`
 // 本物のカレンダーは毎時変わるので、試験用の予定を使う
 const DAY = 864e5, start = Math.floor((Date.now() + 9 * 3600e3) / DAY) * DAY
@@ -339,22 +340,67 @@ try {
   await addKey('old'); await a.reload(); await button(a, 'いますぐ更新').click(); await said(a, '鍵の期限が切れている'); await fits(a, '更新のボタン'); await shot(a, 'phone-8-now')
   step('いますぐ更新。カレンダーに足した予定が出る。失敗したときは、わけを出す')
 
-  // ミューズがカレンダーに書いた予定。管理画面とカレンダーの、あとから直したほうが出る
-  const muse = { title: '新年会', time: [660, 720], managed: true, edited: Math.floor(Date.now() / 1000) - 60, status: '残りわずか', today: 'カレンダーのお知らせ', note: 'カレンダーの文章。' }
-  const other = { ...muse, today: '', status: '満席' }
+  // ミューズがカレンダーに書いた予定。管理画面で直すと、カレンダーの説明も同じ文章になる
+  const now = () => Math.floor(Date.now() / 1000)
+  const muse = { title: '新年会', time: [660, 720], managed: true, uid: 'muse-1', edited: now() - 60, status: '残りわずか', today: 'カレンダーのお知らせ', note: 'カレンダーの文章。' }
+  const other = { ...muse, uid: 'muse-2', today: '', status: '満席' }
   calendar[iso(3)] = { events: [muse] }; calendar[iso(12)] = { events: [other] }; files['js/calendar-data.js'] = calendarFile()
-  await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click()
+  gcal.events = [
+    { uid: 'muse-1', day: iso(3), description: '公開：する\nイベント時間：11:00〜12:00\n貸出時間：10:00〜12:00\n空き：残りわずか\nこの日のお知らせ：カレンダーのお知らせ\n\nカレンダーの文章。' },
+    { uid: 'muse-2', day: iso(12), description: '公開：する\n空き：満席\n\nカレンダーの文章。' },
+  ]
+  // サイトの取りこみ（tools/update_calendar.py）のかわり
+  const take = (e, day, more = {}) => {
+    const text = gcal.events.find((g) => g.uid === e.uid).description, [head, ...body] = text.split('\n\n')
+    const line = (name) => new RegExp(`^${name}：(.*)$`, 'm').exec(head)?.[1] || ''
+    Object.assign(e, { status: line('空き').replace('あり', ''), today: line('この日のお知らせ'), note: body.join('\n\n'), edited: now(), ...more }); files['js/calendar-data.js'] = calendarFile()
+  }
+  const openParty = async () => { await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click(); await field(b).waitFor() }
+  // Googleの確認画面で、ログイン中のアカウントを選ぶ
+  const send = async (confirm = true) => {
+    await b.locator('.ad-bar').getByRole('button', { name: '更新する' }).click(); await said(b, 'サイトとGoogleカレンダーを更新しますか'); await shot(b, 'pc-10-both')
+    const go = b.locator('.ad-dialog').getByRole('button', { name: '更新する' })
+    if (!confirm) return go.click()
+    const [popup] = await Promise.all([b.waitForEvent('popup'), go.click()])
+    return popup.getByText('editor@example.com', { exact: true }).click()
+  }
+  await openParty()
   assert.equal(await field(b).innerText(), 'カレンダーの文章。'); assert.match(await theDay(b).innerText(), /カレンダーのお知らせ/); assert.equal(await button(b, '残りわずか').getAttribute('aria-pressed'), 'true')
-  await field(b).click(); await b.keyboard.press('End'); await b.keyboard.type('管理画面で足した。'); await button(b, '満席').click(); await publish(b, '更新する')
-  const party = async (n) => { const s = await open(mobile, `${sub}calendar.html#event-${iso(n)}-1`); await s.waitForTimeout(500); const text = await s.locator('dialog[open] .post').innerText(), row = await s.locator('#event-list .ev-open').filter({ hasText: '新年会' }).allInnerTexts(); await s.close(); return [text, row.join('|')] }
-  let [text, row] = await party(3)
-  assert.match(text, /管理画面で足した/); assert.match(text, /カレンダーのお知らせ/); assert.match(row, /満席.*\|.*満席/s); assert.doesNotMatch(row, /残りわずか/)
+  await shot(b, 'pc-11-managed')
+  await field(b).getByText('カレンダーの文章。').click(); await b.keyboard.press(LINE_END); await b.keyboard.press('ControlOrMeta+b'); await b.keyboard.type('管理画面で足した。'); await button(b, '満席').click()
+  // 直す権限のないアカウント。サイトもカレンダーも変わらない
+  gcal.role = 'reader'; const live = async () => { await exportNews(); return saved() }
+  await send(); await said(b, '図書館のGoogleカレンダーを直せません'); assert.equal(gcal.writes, 0); assert.doesNotMatch(await live(), /管理画面で足した/); await button(b, 'とじる').click(); gcal.role = 'owner'
+  // 2回目は、確認画面が出ない。ほかの日の「空き」は、カレンダーのいまの内容のまま
+  gcal.events[1].description = '公開：する\n空き：残りわずか\n\nミューズが先に直した文章。'; await send(false)
+  await said(b, 'カレンダーが、先に直されています'); assert.match(await b.locator('.ad-dialog textarea').inputValue(), /空き：残りわずか[\s\S]*先に直した/); await fits(b, '先に直されています'); await shot(b, 'pc-12-conflict'); assert.equal(gcal.writes, 0)
+  await button(b, 'ここで書いた内容に変える').click(); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました')
+  assert.deepEqual(gcal.events.map((e) => e.description), ['公開：する\nイベント時間：11:00〜12:00\n貸出時間：10:00〜12:00\n空き：満席\nこの日のお知らせ：カレンダーのお知らせ\n\nカレンダーの文章。管理画面で足した。', '公開：する\n空き：残りわずか\n\nカレンダーの文章。管理画面で足した。'])
+  const party = async (n) => { const s = await open(mobile, `${sub}calendar.html#event-${iso(n)}-1`); await s.waitForTimeout(500); const post = s.locator('dialog[open] .post'), text = await post.innerText(), row = await s.locator('#event-list .ev-open').filter({ hasText: '新年会' }).allInnerTexts(); const count = [await post.locator('b', { hasText: '管理画面で足した' }).count(), await post.locator('figure').count()]; await s.close(); return [text, row.join('|'), ...count] }
+  let [text, row, strong] = await party(3)
+  assert.match(text, /管理画面で足した/); assert.match(text, /カレンダーのお知らせ/); assert.equal(strong, 1); assert.match(row, /満席.*\|.*残りわずか/s)
   assert.match((await party(12))[0], /管理画面で足した/)
-  Object.assign(muse, { edited: Math.floor(Date.now() / 1000) + 60, note: 'ミューズが直した文章。', status: '', today: '' }); files['js/calendar-data.js'] = calendarFile()
-  ;[text, row] = await party(3)
-  assert.match(text, /ミューズが直した文章/); assert.doesNotMatch(text, /管理画面で足した|お知らせ/); assert.equal(row.match(/満席/g).length, 1)
-  await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click(); assert.equal(await field(b).innerText(), 'ミューズが直した文章。'); await button(b, '一覧へもどる').click()
-  step('ミューズの予定は、管理画面とカレンダーの、あとから直したほうが出る')
+  step('管理画面で直すと、Googleカレンダーの説明も変わる。権限がないとき、先に直されたときは止まる')
+
+  // カレンダーがまだ古いままのページから、もう一度直せる。写真を足す
+  gcal.events[1].description = gcal.events[1].description.replace('残りわずか', '満席'); await openParty(); await add(b, '写真'); await b.locator('.ad-field-all').getByLabel('写真を選ぶ', { exact: true }).setInputFiles(PHOTO); await field(b).locator('figure img').waitFor()
+  await send(); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました'); assert.equal(gcal.writes, 2) // 文章は同じなので、書かない。ほかの日の「空き」だけが変わっても、止まらない
+  // 取りこみのあと、ミューズが時間だけを直しても、太字と写真は残る
+  take(muse, 3, { edited: now() + 60, time: [780, 840] }); take(other, 12)
+  ;[text, row, strong] = await party(3); assert.match(text, /13時〜14時/); assert.equal(strong, 1); assert.equal((await party(3))[3], 1)
+  // ミューズが文章を直したら、その文章が出る。写真は残る
+  gcal.events[0].description = '公開：する\n空き：あり\n\nミューズが直した文章。'; take(muse, 3, { edited: now() + 60 })
+  let photos; [text, row, , photos] = await party(3)
+  assert.match(text, /ミューズが直した文章/); assert.doesNotMatch(text, /管理画面で足した|お知らせ/); assert.equal(photos, 1); assert.doesNotMatch(row.split('|')[0], /満席/)
+  await openParty(); assert.match(await field(b).innerText(), /ミューズが直した文章。/); assert.equal(await field(b).locator('figure').count(), 1)
+  // 下書きのあとにカレンダーが直されたら、つぎに開いて更新するときに、気づく
+  await field(b).getByText('ミューズが直した文章。').click(); await b.keyboard.press(LINE_END); await b.keyboard.type('下書き。'); await button(b, '下書き保存').click(); await said(b, '下書きに保存しました')
+  gcal.events[0].description += 'あとから。'; take(muse, 3, { edited: now() - 60 }); await openParty(); assert.match(await field(b).innerText(), /下書き。/)
+  await send(); await said(b, 'カレンダーが、先に直されています'); await button(b, 'もどって、書き直す').click(); assert.equal(gcal.writes, 2)
+  // カレンダーから消えた予定
+  const [gone] = gcal.events.splice(0, 1); await send(false); await said(b, 'この予定が見つかりません'); await button(b, 'とじる').click(); gcal.events.unshift(gone)
+  await button(b, '一覧へもどる').click()
+  step('太字と写真は、時間だけの変更では消えない。文章はカレンダーの新しいほう。下書きの間の変更にも気づく')
 
   // ブラウザが前のカレンダーを覚えていても、開けば最新になる
   const old = JSON.stringify({ [iso(0)]: {}, [iso(2)]: { open: [600, 900], events: [{ title: '前の予定', time: null }] } })

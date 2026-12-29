@@ -19,7 +19,7 @@ export const exportNews = (host = store) => { last = last.catch(() => {}).then((
 
 // 「いますぐ更新」の相手。GitHubのかわりに、手元で本物のGoogleカレンダーを読む（サイトのファイルは変えない）
 const CALENDAR = join(OUT, 'js/calendar-data.js')
-const readCalendar = () => {
+export const readCalendar = () => {
   mkdirSync(dirname(CALENDAR), { recursive: true })
   return promisify(execFile)('python3', ['-c', 'import os, sys, pathlib; sys.path.insert(0, os.environ["TOOLS"]); import update_calendar as u; u.OUT = pathlib.Path(os.environ["TO"]); u.main()'], { env: { ...process.env, TOOLS: join(site, 'tools'), TO: CALENDAR, PYTHONDONTWRITEBYTECODE: '1' } })
 }
@@ -32,6 +32,22 @@ function github(req, res, update) {
   runs.unshift(run)
   Promise.resolve().then(update).then(() => 'success', (e) => { console.error(String(e.stderr || e).trim()); return 'failure' }).then((conclusion) => Object.assign(run, { status: 'completed', conclusion }))
   return send(204)
+}
+// Googleカレンダーのかわり。events は [{ uid, day, description }]。本物のカレンダーには、つながらない
+export const gcal = { events: [], role: 'owner', writes: 0 }
+function calendar(req, res, url) {
+  const send = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+  if (!/^Bearer .+/.test(req.headers.authorization || '')) return send(401, {})
+  const shape = (e) => ({ id: `${e.uid}_${e.day}`, etag: `"${e.edits || 0}"`, description: e.description })
+  if (req.method === 'GET') {
+    const day = url.searchParams.get('timeMin').slice(0, 10)
+    return send(200, { accessRole: gcal.role, items: gcal.events.filter((e) => e.uid === url.searchParams.get('iCalUID') && e.day === day).map(shape) })
+  }
+  const e = gcal.events.find((x) => shape(x).id === decodeURIComponent(url.pathname.split('/').pop()))
+  if (req.method !== 'PATCH' || !e || !['owner', 'writer'].includes(gcal.role)) return send(403, {})
+  if (req.headers['if-match'] !== shape(e).etag) return send(412, {})
+  let text = ''
+  req.on('data', (c) => { text += c }).on('end', () => { const body = JSON.parse(text); if (Object.keys(body).join() !== 'description') return send(400, {}); Object.assign(e, body, { edits: (e.edits || 0) + 1 }); gcal.writes++; return send(200, shape(e)) })
 }
 export async function addKey(token = 'demo') {
   const r = await fetch(`http://${store}/v1/projects/demo-tewatashi/databases/(default)/documents/settings/update`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: { repo: { stringValue: 'demo/demo' }, token: { stringValue: token } } }) })
@@ -50,6 +66,7 @@ export function serve(port = test ? 5191 : 5190, files = {}, update = () => Prom
     if (!path || path.endsWith('/')) path += 'index.html'
     path = normalize(path).split(sep).join('/')
     if (path.startsWith('github/')) return github(req, res, update)
+    if (path.startsWith('gcal/')) return calendar(req, res, new URL(req.url, 'http://x'))
     const made = (path === 'js/calendar-data.js' && existsSync(CALENDAR)) || path === 'js/cms-data.js' || /^(news|assets\/news)\//.test(path)
     if (test && made && !files['js/cms-data.js'] && !path.startsWith('assets/') && path !== 'js/calendar-data.js') await exportNews().catch((e) => console.error(String(e.stderr || e).trim()))
     const file = path === 'js/live.js' ? join(work, 'live/live.js') : join(made ? OUT : path.startsWith('admin/') ? work : site, path)

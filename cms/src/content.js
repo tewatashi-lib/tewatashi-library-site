@@ -152,7 +152,8 @@ export async function eventId(key) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20)
 }
-export function eventDraftOf(form, blocks, today) {
+// form.seen は { day, 見ていたカレンダーの内容 }。下書きにだけ残し、つぎに開いたとき、カレンダーがあとから直されていないか確かめる
+export function eventDraftOf(form, blocks, today, publish = true) {
   const buttons = form.buttons.filter((b) => b.label.trim() || b.url.trim()).map((b) => ({ label: b.label.trim(), url: safeUrl(b.url) }))
   if (buttons.some((b) => !b.label || !b.url)) throw new Error('ボタンには、文字と、https:// から始まるアドレスの両方を入れてください。')
   if (buttons.length > EVENT.buttons) throw new Error(`ボタンは${EVENT.buttons}つまでです。`)
@@ -161,6 +162,7 @@ export function eventDraftOf(form, blocks, today) {
     const status = (d.status || '').trim().slice(0, EVENT.status), own = cleanBlocks(d.blocks), written = siteBlocks(own).length > 0
     if (day >= today && (status || written)) days[day] = { ...(status && { status }), ...(written && { blocks: own }) } // 終わった日の分は消す
   })
+  if (!publish && form.seen) { const { day, ...seen } = form.seen; days[day] = { ...days[day], seen } }
   const bodyJson = JSON.stringify(cleanBlocks(blocks))
   const daysJson = JSON.stringify(days)
   if (bodyJson.length > MAX.body || daysJson.length > MAX.body) throw new Error('文章が長すぎます。')

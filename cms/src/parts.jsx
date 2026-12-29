@@ -90,7 +90,8 @@ export function EditBar({ doc, item, onBack, onDone, publishNote, words, extra =
     {ask === 'menu' && <Dialog title="そのほかの操作" onCancel={close}>{menu.map(([label, act]) => <button key={label} type="button" className="ad-wide" onClick={() => { close(); act() }}>{label}</button>)}<button type="button" className="ad-wide ad-quiet" onClick={close}>とじる</button></Dialog>}
     {ask === 'publish' && <Dialog title={words.ask || (booking ? '公開を予約しますか？' : status === 'live' ? 'サイトの内容を更新しますか？' : 'サイトに公開しますか？')} onCancel={close}>
       <p>{booking ? `${clock(booking)} になると、サイトに出ます。${status === 'live' ? 'いま出ている記事は、それまで見えなくなります。' : ''}` : 'すぐに、サイトに出ます。'}{publishNote}</p>
-      <button type="button" className="ad-wide ad-go" onClick={() => finish(() => doc.save('publish'), booking ? `予約しました。${clock(booking)} に出ます` : `${words.go || status === 'live' ? '更新' : '公開'}しました。サイトを開き直すと出ます`)}>{go}</button>
+      {words.askNote && <p>{words.askNote}</p>}
+      <button type="button" className="ad-wide ad-go" onClick={() => finish(() => doc.save('publish'), booking ? `予約しました。${clock(booking)} に出ます` : words.done || `${words.go || status === 'live' ? '更新' : '公開'}しました。サイトを開き直すと出ます`)}>{go}</button>
       <button type="button" className="ad-wide ad-quiet" onClick={close}>まだしない</button>
     </Dialog>}
     {ask === 'unpublish' && <Dialog title={`${status === 'booked' ? '予約を取り消す' : words.stop}？`} onCancel={close}>

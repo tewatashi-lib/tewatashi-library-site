@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanBlocks, draftOf, newsId, photosOf, publishedOf, editorBlocks, eventDraftOf, eventId, eventStart, safeUrl, siteBlocks, siteItem } from '../src/content.js'
+import { conflictOf, descriptionOf, markOf, readDescription, seenOf } from '../src/description.js'
 import { readAutosave, removeAutosave, writeAutosave } from '../src/autosave.js'
 
 const t = (text, bold) => ({ type: 'text', text, styles: bold ? { bold: true } : {} })
@@ -164,4 +165,47 @@ test('サイトを開いたとき：書き出しのあとに変わった分だ�
   assert.equal(out.news[0].lead, JSON.parse(python('u.lead_of(d, 80)', out.news[0].blocks))); assert.equal(leadOf([{ type: 'text', text: 'あ'.repeat(90) }]).length, 81)
   assert.equal(merge({}, [], []).news, undefined) // 一度も公開していないあいだは、js/data.js のニュースを出す
   assert.deepEqual(merge(base, [], []).news, base.news)
+})
+
+test('カレンダーの説明：管理画面が書いたものを、サイトの取りこみ（Python）が同じに読む', () => {
+  const window = {}
+  new Function('window', readFileSync('../js/post.js', 'utf8'))(window)
+  globalThis.window = window
+  const post = window.TEWATASHI_POST
+  const read = (text) => JSON.parse(execFileSync('python3', ['-c', "import sys, json; sys.path.insert(0, '../tools'); import update_calendar as u; d = json.load(sys.stdin); print(json.dumps(u.read_note(u.plain(d.replace(chr(92), chr(92) * 2).replace(chr(10), chr(92) + 'n'))), ensure_ascii=False))"], { input: JSON.stringify(text), encoding: 'utf8' }))
+  const same = (text) => { const js = readDescription(text), py = read(text); assert.deepEqual([js.public, js.status, js.today, js.body], [py.public === true, py.status || '', py.today, py.note], text) }
+  const MUSE = '公開：する\nイベント時間：11:00〜12:00\n貸出時間：10:00〜12:00\n空き：あり\n\n誰でも参加できます。お気軽にどうぞ。\n\n参加費：1,000円\n定員：15名ほど\n\n申し込みは、DMからお願いします。\n申し込み：https://www.instagram.com/x'
+  const HTML = '<p>公開：する</p>空き：満席<br>この日のお知らせ：冬の&amp;本<br><br><b>■持ちもの</b><ul><li>本</li><li><a href="https://example.com/?a=1&amp;b=2">くわしく</a></li></ul>'
+  for (const text of [MUSE, HTML, '', '公開: しない', '公開：OK\r\n空き:残りわずか\r\n\r\n\r\n\r\n文章', 'ただのメモ\n空き：満席だった']) if (!/だった/.test(text)) same(text)
+  assert.equal(readDescription(HTML).body, '■持ちもの\n\n・本\n・くわしく：https://example.com/?a=1&b=2')
+
+  // ミューズの文章を管理画面で開いて、そのまま書いても、中身が変わらない
+  const note = post.readNote(readDescription(MUSE).body)
+  const again = post.writeNote(siteBlocks(editorBlocks(note.blocks)), note.buttons)
+  assert.deepEqual(post.readNote(again), note)
+  assert.equal(post.writeNote(post.readNote(again).blocks, note.buttons), again) // 2回目からは、1文字も変わらない
+  // いろいろなブロックを書いて、読み戻す。設定の行とまちがえない。写真は入らない
+  const blocks = [...siteBlocks(cleanBlocks(BODY)), { type: 'text', text: '貸出時間：1:00〜2:00\n公開：しない' }]
+  const body = post.writeNote(blocks, [{ label: 'Instagramから申し込む', url: 'https://example.com/z' }, post.ASK])
+  assert.doesNotMatch(body, /assets|ig\.me/); assert.match(body, /^はじめ太字$/m); assert.match(body, /※貸出時間/); assert.match(body, /※公開/)
+  assert.deepEqual(post.readNote(body).buttons.at(-1), { label: 'Instagramから申し込む', url: 'https://example.com/z' })
+  const now = readDescription(MUSE), next = { status: '満席', today: post.oneLine([{ type: 'note', text: '冬の\n本' }, { type: 'list', items: ['手ぶくろ'] }]), body }
+  const text = descriptionOf(now, next)
+  same(text); const py = read(text)
+  assert.deepEqual([py.public, py.status, py.today, py.note, py.times], [true, '満席', '冬の 本 ・手ぶくろ', body, { イベント時間: [660, 720], 貸出時間: [600, 720] }])
+  assert.equal(descriptionOf(readDescription(text), next), null) // 同じ内容なら、書かない
+  const back = descriptionOf(readDescription(text), { status: '', today: '', body: now.body })
+  assert.deepEqual(readDescription(back), now)
+
+  // 先に直されていたら、わかる
+  const seen = seenOf({ status: '', today: '', note: now.body })
+  assert.equal(conflictOf(now, [seen], next), false)
+  assert.equal(conflictOf({ ...now, status: '満席' }, [seen], { ...next, status: '' }), true)
+  assert.equal(conflictOf({ ...now, body: '別の文章' }, [seen], next), true)
+  assert.equal(conflictOf({ ...now, body: '' }, [seen], next), false)
+  assert.equal(conflictOf(readDescription(text), [seen], next), false) // もう書きこめていたとき
+  assert.notEqual(markOf('あ'), markOf('い'))
+  const form = { title: '会', names: ['会'], base: '', tone: '', person: '', buttons: [], days: {}, seen: { day: '2099-01-01', ...seen } }
+  assert.deepEqual(JSON.parse(eventDraftOf(form, [], '2027-01-01', false).daysJson), { '2099-01-01': { seen } })
+  assert.equal(eventDraftOf(form, [], '2027-01-01', true).daysJson, '{}') // 公開するものには入れない
 })

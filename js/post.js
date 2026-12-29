@@ -69,5 +69,68 @@ window.TEWATASHI_POST = (() => {
 ${coverHtml(n.image)}
 <div class="post">${blocksHtml(n.blocks)}</div>`;
 
-  return { esc, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
+  // カレンダーの「説明」欄の文章を、ブロックとボタンに分ける
+  const readNote = (note) => {
+    const blocks = [];
+    const buttons = [];
+    let fresh = true; // 空の行のあと。新しい段落にする
+    const add = (type, value) => {
+      const last = blocks[blocks.length - 1];
+      if (type === 'text') {
+        if (last?.type === 'text' && !fresh) last.text += `\n${value}`;
+        else blocks.push({ type, text: value });
+      } else if (type === 'h') blocks.push({ type, text: value });
+      else if (last?.type === type) last.items.push(value);
+      else blocks.push({ type, items: [value] });
+      fresh = false;
+    };
+    const nameOf = (url) => (/^https?:\/\/(www\.)?instagram\.com\//.test(url) ? 'Instagramで見る' : 'くわしく見る');
+    // 文章の途中のアドレスは、押せるようにする
+    const linked = (text) => text.replace(/https:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g, (url) => `[${url.split('/')[2]}](${url})`);
+    note.split('\n').forEach((line) => {
+      if (!line) return void (fresh = true);
+      if (/^https?:\/\/\S+$/.test(line)) return void buttons.push({ label: nameOf(line), url: line });
+      const heading = line.match(/^(?:[■◆●▼]\s*(.+)|【(.+)】)$/);
+      if (heading) return add('h', heading[1] || heading[2]);
+      const item = line.match(/^[・•]\s*(.+)$/);
+      if (item) return add('list', linked(item[1]));
+      const link = line.match(/^([^：:。、「」]{1,40}?)\s*[：:]\s*(https?:\/\/\S+)$/);
+      if (link) return void buttons.push({ label: link[1], url: link[2] });
+      const fact = line.match(/^([^：:。、「」]{1,12}?)\s*[：:]\s*(.+)$/);
+      if (fact && !/\d$|https?$/.test(fact[1])) return add('facts', [fact[1], linked(fact[2])]);
+      add('text', linked(line));
+    });
+    return { blocks, buttons };
+  };
+  // その逆。ブロックとボタンを、カレンダーの「説明」欄の文章にする。写真は入らない。
+  // サイトは、これとカレンダーの文章が同じなら、写真や太字の入った管理画面のほうを出す（js/home.js）
+  const ASK = { label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }; // ボタンがないときに出すもの
+  const tidy = (text) => (text || '').split('\n').map((l) => l.replace(/[ \t\xa0]+/g, ' ').replace(/^[ 　]+|[ 　]+$/g, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  // 「公開：」「空き：」などの、サイトの設定になる行（tools/update_calendar.py と同じ）
+  const T = '\\d{1,2}(?::\\d{2}|時(?:\\d{1,2}分)?)';
+  const SETTING = new RegExp(`^[ \\t・]*(?:(公開|空き|この日のお知らせ)[ \\t]*:|(イベント時間|貸出時間)[ \\t:]*${T}\\s*(?:[-〜~ー–]|から)\\s*${T})`);
+  const settingOf = (line) => { const m = SETTING.exec(line.normalize('NFKC')); return m && (m[1] || m[2]); };
+  const bare = (text) => text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) => (url.includes(label) ? url : `${label}（${url}）`))
+    .replace(/\u2060/g, '');
+  const flat = (text) => bare(text).replace(/\s*\n\s*/g, ' ');
+  const NOTE = {
+    text: (b) => bare(b.text),
+    note: (b) => bare(b.text),
+    h: (b) => `■${flat(b.text)}`,
+    list: (b) => b.items.map((t) => `・${flat(t)}`).join('\n'),
+    facts: (b) => b.items.map(([k, v]) => [flat(k), flat(v)].filter(Boolean).join('：')).join('\n'),
+    card: (b) => `${b.title.replace(/[：:]/g, ' ')}：${b.url}`,
+  };
+  const writeNote = (blocks, buttons = []) => {
+    const parts = blocks.map((b) => NOTE[b.type]?.(b)).filter(Boolean);
+    const own = buttons.filter((b) => b.url !== ASK.url);
+    if (own.length) parts.push(own.map((b) => `${b.label.replace(/[：:]/g, ' ')}：${b.url}`).join('\n'));
+    // 紹介文が、設定の行とまちがえられないようにする
+    return tidy(tidy(parts.join('\n\n')).split('\n').map((l) => (settingOf(l) ? `※${l}` : l)).join('\n'));
+  };
+  const oneLine = (blocks) => writeNote(blocks).replace(/^※/, '').replace(/\n+/g, ' '); // 「この日のお知らせ」は1行
+
+  return { esc, readNote, writeNote, oneLine, tidy, settingOf, ASK, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
 })();

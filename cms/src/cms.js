@@ -85,6 +85,11 @@ export async function saveItem(data, original, action, id, showAt = 0) {
   })
   return { ...data, id: draftRef.id, revision }
 }
+// カレンダーに書く前に、別の画面で先に保存されていないかを確かめる
+export async function checkLatest(original, id) {
+  const found = await getDocFromServer(doc(db, 'drafts', original?.id || id))
+  if ((found.data()?.revision || 0) !== (original?.revision || 0)) throw new Error(STALE)
+}
 // 最初の1回だけ使う。いまサイトに出ている js/data.js のニュースを、そのままの内容で公開中にする。全部まとめて書くので、途中で止まらない
 export async function importNews(list) {
   const uid = currentUid()

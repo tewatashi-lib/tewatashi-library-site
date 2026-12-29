@@ -72,7 +72,7 @@ function Site() {
   else if (open?.kind === 'event') {
     const { items } = of('event')
     const item = open.adopt || open.item
-    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
+    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} published={of('event').live.find((d) => d.id === item?.id)} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
   }
   return <>
     {!open && <aside className="ad-side">
