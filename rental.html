@@ -5,12 +5,12 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>てわたしを借りる｜北習志野てわたし図書館</title>
-<meta name="description" content="24時間、365日。キッチンやピアノのある図書館を、集まりや教室、発表会に貸し切りで使えます。料金と使えるもののご案内です。">
+<meta name="description" content="キッチンやピアノのある図書館を、集まりや教室、発表会に貸し切りで使えます。24時間365日、予約制です。料金と使えるもののご案内です。">
 <meta property="og:site_name" content="北習志野てわたし図書館">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="てわたしを借りる｜北習志野てわたし図書館">
-<meta property="og:description" content="24時間、365日。キッチンやピアノのある図書館を、集まりや教室、発表会に貸し切りで使えます。料金と使えるもののご案内です。">
+<meta property="og:description" content="キッチンやピアノのある図書館を、集まりや教室、発表会に貸し切りで使えます。24時間365日、予約制です。料金と使えるもののご案内です。">
 <meta name="twitter:card" content="summary_large_image">
 <!-- 公開するアドレスが決まったら、下の行の「公開アドレス」を書きかえて、前後の記号を外してください
 <meta property="og:image" content="https://公開アドレス/assets/images/ogp.jpg">
@@ -22,6 +22,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&amp;display=swap">
 <link rel="stylesheet" href="css/style.css">
 <script src="js/site.js" defer></script>
+<script src="js/calendar-data.js" defer></script>
+<script src="js/month-shelf.js" defer></script>
+<script src="js/rental.js" defer></script>
 </head>
 <body class="page-rental">
 
@@ -32,52 +35,112 @@
 <a class="mlogo" href="index.html" aria-label="北習志野てわたし図書館 トップ"><img width="640" height="145" class="logo-wide" src="assets/images/logo-wide.png" alt=""></a>
 <a class="clogo" href="index.html" aria-label="北習志野てわたし図書館 トップ"><img width="640" height="145" class="logo-wide" src="assets/images/logo-wide.png" alt=""></a>
 <span class="gap"></span>
-<p class="hours">火曜・金曜<br>11時〜17時　入館無料</p>
+<p class="hours"><span><b>図書館</b>火曜・金曜 11時〜17時　入館無料</span><span><b>貸出スペース</b>24時間・365日　予約制</span></p>
 </div>
 <nav class="nav" aria-label="メイン">
-<a href="index.html">トップ</a>
-<a href="borrow.html">本の借り方・返し方</a>
-<a href="rental.html">てわたしを借りる</a>
-<a href="donate.html">本を寄贈する</a>
+<a href="index.html">トップへ</a>
+<a href="guide.html">はじめての方へ</a>
+<a href="calendar.html">開館日・イベント</a>
+<a href="borrow.html">本を借りる</a>
+<a href="about.html">私たちのこと</a>
 </nav>
+<a class="rentbtn" href="rental.html" aria-current="page">てわたしを借りる</a>
 <button class="menubtn" type="button" aria-expanded="false">メニュー</button>
 </div>
 <nav class="menu" aria-label="メニュー" hidden>
 <a href="index.html">トップ</a>
-<a href="borrow.html">本の借り方・返し方</a>
-<a href="rental.html">てわたしを借りる</a>
+<a href="guide.html">はじめての方へ</a>
+<a href="calendar.html">開館日・イベント</a>
+<a href="borrow.html">本を借りる</a>
+<a href="access.html">行き方</a>
+<a href="about.html">私たちのこと</a>
+<a href="rental.html" aria-current="page">てわたしを借りる</a>
 <a href="donate.html">本を寄贈する</a>
+<a href="https://www.instagram.com/kitanarashino.tewatashi.lib/" target="_blank" rel="noopener"><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagram</a>
 </nav>
 
 </header>
 <main>
 <section class="phero carpet">
-<div class="rel"><img width="1920" height="1080" class="heroimg" src="assets/images/photo-kitchen.jpg" alt="大きなキッチンの向こうに、本棚とじゅうたんの部屋が見える館内" style="display: block; width: 100%; height: auto; aspect-ratio: 1000 / 440; object-fit: cover; object-position: 50% 45%; -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent 99%); mask-image: linear-gradient(to bottom, #000 74%, transparent 99%)"></div>
-<img width="530" height="517" class="keyman" src="assets/images/person-key.webp" alt="どうぞ、と鍵をさしだす人" style="display: block; height: auto; position: absolute; right: 9%; bottom: 0; width: 33%; max-width: 530px">
-<div class="keytext wrap" style="position: relative; padding-bottom: clamp(56px, 7vw, 100px)"><h1 style="margin: -1.2vw 0 0">てわたしを借りる</h1><p class="page-lead">24時間、365日。<span class="nb">どなたでもご予約いただけます。</span><br>友だちと集まるのに、誰かの家だとちょっと狭い。<br>そんなとき、図書館を借りるのはどうでしょう。</p></div>
-</section>
-<section class="gap-l" style="display: flex; flex-direction: column; gap: clamp(64px, 7.5vw, 108px)">
-<div class="scene "><div class="photo"><img width="2049" height="1366" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-cooking.jpg" alt="キッチンの調理台で、青いエプロンの大人がトマトを洗い、黄色いエプロンの子どもが野菜を持っている"></div><div><h3>お昼ごはんを、<br>つくるところから。</h3><p class="mt-20">キッチンの横のテーブルを囲んで、みんなで餃子を包みます。焼けたそばから、いただきます。お料理教室や親子の集まりにも。</p></div></div>
-<div class="scene l"><div class="photo"><img width="1600" height="1285" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-piano.jpg" alt="じゅうたんの部屋に置かれたピアノと、色とりどりのハンモック"><img width="251" height="583" loading="lazy" src="assets/images/person-recital.webp" alt="楽譜を抱えて、ピアノの横でおじぎをする人" style="display: block; height: auto; position: absolute; right: 17%; bottom: 4%; height: 82%; width: auto; filter: drop-shadow(0 6px 5px rgba(0,0,0,.28))"></div><div><h3>ひとり一曲の、<br>ピアノの発表会。</h3><p class="mt-20">ご家族やお友だちを、弾いている手元が見えるくらい近くに招いて。出番を待つあいだは、本棚の前で絵本を選んでいてもいいですね。</p></div></div>
-<div class="scene "><div class="photo"><img width="1600" height="900" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-carpet-room.jpg" alt="緑のじゅうたんが広がる部屋"><img width="1250" height="428" loading="lazy" src="assets/images/person-movie.webp" alt="じゅうたんに寝そべって、ポップコーンを食べながら映画を観る人" style="display: block; height: auto; position: absolute; left: 35.8%; bottom: 6.8%; width: 41.1%; filter: drop-shadow(0 6px 5px rgba(0,0,0,.28))"></div><div><h3>じゅうたんの上が、<br>客席です。</h3><p class="mt-20">プロジェクターを使って、みんなで映画鑑賞。応援する人も集まったら、大きな画面でゲーム大会も。</p></div></div>
-</section>
-<section class="wrap gap-m"><p class="m-0">ワークショップやヨガ、会議、撮影会、歓送迎会やパーティーにも使えます。<span class="nb">ひとりでじっくり作業をしたい日にも、どうぞ。</span></p></section>
-<section class="wrap gap-l"><div>
-<h2 class="heading" style="margin-bottom: clamp(44px, 5.6vw, 80px)">料金</h2>
-<div class="sp fee"><div class="pl" style="display: flex; flex-direction: column; justify-content: center; gap: 14px"><h2>図書館を<span class="nb">まるごと借りる</span></h2><p class="fee-unit">1時間</p><p class="yen fee-yen">3,000円〜</p><p class="m-0">図書館の開館時間外は、全体を貸し切りで使えます。</p></div>
-<div class="pr" style="gap: 14px"><h2>開いているあいだに<span class="nb">借りる</span></h2><p class="fee-unit">1時間</p><p class="yen fee-yen">1,500円</p><p class="m-0">火曜・金曜の11時〜17時は、半分のスペースをお貸しします。もう半分では、いつもどおり図書館が開いています。</p></div></div>
-<p style="margin: 32px 0 0">現在はプレ期間中の料金です。変更することがありますので、ご予約の際にご確認ください。</p>
-</div></section>
-<section style="margin-top: clamp(76px, 10.4vw, 150px); background: #587221 url(assets/images/carpet.jpg) 50% 0 / 560px auto; color: #FFFFFF; overflow: hidden; border-bottom: 20px solid #DEB886"><div class="wrap gap-carpet"><h2 class="heading">使えるもの</h2>
-<div style="margin-top: 20px"><img width="989" height="324" loading="lazy" class="onpile" src="assets/images/person-projector.webp" alt="棚の上に寝そべって、プロジェクターのスイッチを入れる人" style="display: block; height: auto; width: 54%; max-width: 580px; margin: 0 0 -3px 14%">
-<div class="board" aria-hidden="true"></div></div>
-<div class="kit">
-<div><h3>お料理に</h3><ul><li><span>キッチン</span></li><li><span>大型冷蔵庫・冷凍庫</span></li><li><span>オーブンレンジ</span></li></ul></div>
-<div><h3>演奏や上映に</h3><ul><li><span>ピアノ</span></li><li><span>プロジェクター</span></li></ul></div>
-<div><h3>机と椅子</h3><ul><li><span>4人掛けの机</span><b>8台</b></li><li><span>椅子</span><b>50脚</b></li><li><span>ベンチチェア</span><b>2台</b></li></ul></div>
+<div class="fh wrap">
+<div class="fh-text"><h1>てわたしを借りる</h1><p class="page-lead"><span class="nb">24時間365日、</span><span class="nb">どなたでも予約できます。</span></p></div>
+<img class="fh-img" width="530" height="517" src="assets/images/person-key.webp" alt="どうぞ、と鍵をさしだす人">
 </div>
-<p style="margin: 44px 0 0">使いたいものがあれば、ご予約の際にお知らせください。半分のスペースを借りるときに使える設備も、ご案内します。</p></div>
-<div class="ask wrap gap-l"><div class="deal-text"><h2 class="heading">ご予約とご相談</h2><p class="mt-24">Instagramのメッセージで、ご希望の日時、人数、どんなことをしたいかを教えてください。たとえば、こんなふうに。</p><p class="say toR" style="position: relative; white-space: normal; margin-top: 28px; padding: 26px 30px; font-size: 18px; line-height: 1.8">○月○日の午後1時から4時まで、空いていますか？<br>親子あわせて8人で、お菓子をつくりたいです。<br>キッチンとオーブンレンジを使うと、全部でいくらになりますか？</p><p style="margin: 26px 0 28px">まだ日程が決まっていなくても、「こんなこと、できますか？」からどうぞ。</p><a class="btn" href="https://ig.me/m/kitanarashino.tewatashi.lib" target="_blank" rel="noopener">予約・相談する</a></div><img width="216" height="622" loading="lazy" src="assets/images/person-message.webp" alt="スマホでメッセージを打つ人" style="display: block; height: auto; width: 52%; max-width: 200px; margin: 0 auto -2px"></div></section>
+<div class="board" aria-hidden="true"></div>
+</section>
+<section class="wrap gap-l"><div class="rent-intro">
+<div><p class="rent-lead"><span class="nb">集まりや教室に、</span><span class="nb">図書館を借りられます。</span></p>
+<p class="mt-24">ワークショップ、ヨガ、会議、撮影会、歓送迎会、パーティーなどに使えます。ひとりで作業をするために借りることもできます。</p>
+<div class="btn-row"><a class="btn" href="#vacancy">空いている日を見る</a><a class="btn" href="#fee">料金を見る</a></div></div>
+<img width="1920" height="1080" src="assets/images/photo-kitchen.jpg" alt="大きなキッチンの向こうに、本棚とじゅうたんの部屋が見える館内">
+</div></section>
+<section class="gap-l" style="display: flex; flex-direction: column; gap: clamp(64px, 7.5vw, 108px)">
+<div class="scene "><div class="photo"><img width="2049" height="1366" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-cooking.jpg" alt="キッチンの調理台で、青いエプロンの大人がトマトを洗い、黄色いエプロンの子どもが野菜を持っている"></div><div><h3>みんなで料理する</h3><p class="mt-20">広いキッチンで作って、すぐ横のテーブルで食べられます。料理教室や、親子の集まりに使えます。</p></div></div>
+<div class="scene l"><div class="photo"><img width="1600" height="1285" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-piano.jpg" alt="じゅうたんの部屋に置かれたピアノと、色とりどりのハンモック"><img width="251" height="583" loading="lazy" src="assets/images/person-recital.webp" alt="楽譜を抱えて、ピアノの横でおじぎをする人" style="display: block; height: auto; position: absolute; right: 17%; bottom: 4%; height: 82%; width: auto; filter: drop-shadow(0 6px 5px rgba(0,0,0,.28))"></div><div><h3>ピアノの発表会をする</h3><p class="mt-20">ピアノと、50脚の椅子があります。教室の発表会や、小さな演奏会に使えます。</p></div></div>
+<div class="scene "><div class="photo"><img width="1600" height="900" loading="lazy" class="photo-85 photo-low" src="assets/images/photo-carpet-room.jpg" alt="緑のじゅうたんが広がる部屋"><img width="1250" height="428" loading="lazy" src="assets/images/person-movie.webp" alt="じゅうたんに寝そべって、ポップコーンを食べながら映画を観る人" style="display: block; height: auto; position: absolute; left: 35.8%; bottom: 6.8%; width: 41.1%; filter: drop-shadow(0 6px 5px rgba(0,0,0,.28))"></div><div><h3>映画やゲームを楽しむ</h3><p class="mt-20">プロジェクターで大きく映せます。じゅうたんの部屋なので、床に座ったり、寝転んだりして見られます。</p></div></div>
+</section>
+<section class="carpet rent-kit"><div class="wrap">
+<div class="rent-kit-top"><h2 class="heading">使えるもの</h2>
+<img width="989" height="324" loading="lazy" src="assets/images/person-projector.webp" alt="棚の上に寝そべって、プロジェクターのスイッチを入れる人"></div>
+<div class="board" aria-hidden="true"></div>
+<div class="kit">
+<div><h3>料理</h3><ul><li><span>キッチン</span></li><li><span>大型冷蔵庫・冷凍庫</span></li><li><span>オーブンレンジ</span></li></ul></div>
+<div><h3>演奏・上映</h3><ul><li><span>ピアノ</span></li><li><span>プロジェクター</span></li></ul></div>
+<div><h3>机・椅子</h3><ul><li><span>4人掛けの机</span><b>8台</b></li><li><span>椅子</span><b>50脚</b></li><li><span>ベンチチェア</span><b>2台</b></li></ul></div>
+</div>
+<p class="rent-kit-note">使いたいものは、予約のときに書いてください。奥のスペースだけを借りる場合は、使えるかどうかを確認してお返事します。</p>
+</div></section>
+<section class="wrap gap-l" id="fee">
+<h2 class="heading">料金</h2>
+<div class="sp fee">
+<div class="pl"><h3>図書館をまるごと借りる</h3><p class="yen">3,000円<small>／1時間</small></p>
+<dl><div><dt>日時</dt><dd>図書館が開いていない時間なら、24時間365日</dd></div><div><dt>場所</dt><dd>全体を貸し切り</dd></div><div><dt>人数</dt><dd>50名まで</dd></div></dl></div>
+<div class="pr"><h3>開いているあいだに借りる</h3><p class="yen">1,500円<small>／1時間</small></p>
+<dl><div><dt>日時</dt><dd>火曜・金曜の11時〜17時<br>10時からの利用も、ご相談ください。</dd></div><div><dt>場所</dt><dd>奥のスペース<br>手前は、図書館として開いています。</dd></div><div><dt>人数</dt><dd>16名まで</dd></div></dl></div>
+</div>
+<p class="fee-add"><b>キッチンを使うとき</b><span>どちらの借り方でも、別に1日2,000円かかります。</span></p>
+</section>
+<section class="wrap gap-l gap-end" id="vacancy">
+<h2 class="heading">空いている日</h2>
+<div class="round"><p class="round-now m-0" id="round-now"></p><p class="m-0" id="round-next"></p></div>
+<div class="vac">
+<div>
+<div class="vac-head"><p class="vac-month m-0" id="vacancy-month" aria-live="polite"></p><div class="vac-move"><button class="btn-icon" type="button" id="vacancy-prev" aria-label="前の月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M10 1L2 9L10 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button><button class="btn-icon" type="button" id="vacancy-next" aria-label="つぎの月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M2 1L10 9L2 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button></div></div>
+<div class="vac-grid" id="vacancy-grid"></div>
+<ul class="vac-key"><li><i class="vac-busy"></i>予約あり</li><li><i class="vac-hold"></i>仮予約</li><li><i class="vac-free"></i>空いている日</li><li><i class="vac-lib"></i>図書館の日</li></ul>
+<p class="vac-help">本が立っている時間は、予約が入っています。1冊が1時間です。棚の左はしが朝8時、右はしが夜10時です。</p>
+</div>
+<div class="vac-side">
+<div class="vac-detail" id="vacancy-detail" aria-live="polite"></div>
+</div>
+</div>
+</section>
+<section class="carpet rent-ask" id="reserve"><div class="wrap">
+<h2 class="heading">ご予約とご相談</h2>
+<p class="rent-ask-lead">欄をうめると、送る文章ができます。コピーして、Instagramのメッセージで送ってください。<span class="nb">お返事が届いたら、予約が決まります。</span></p>
+<form id="request" class="request">
+<div class="request-card">
+<fieldset class="wish"><legend>第1希望</legend><div class="wish-row"><input type="date" aria-label="第1希望の日"><span><select aria-label="第1希望の始まり"></select> 〜 <select aria-label="第1希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
+<fieldset class="wish"><legend>第2希望（あれば）</legend><div class="wish-row"><input type="date" aria-label="第2希望の日"><span><select aria-label="第2希望の始まり"></select> 〜 <select aria-label="第2希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
+<fieldset class="wish"><legend>第3希望（あれば）</legend><div class="wish-row"><input type="date" aria-label="第3希望の日"><span><select aria-label="第3希望の始まり"></select> 〜 <select aria-label="第3希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
+<label>どんなことをしますか<input type="text" name="purpose" required placeholder="例：親子でお菓子づくり"></label>
+<div class="request-two"><label>人数<input type="number" name="people" min="1" max="50" required inputmode="numeric"></label><label>キッチン（1日2,000円）<select name="kitchen"><option>使わない</option><option>使う</option></select></label></div>
+<div class="request-two"><label>お名前<input type="text" name="person" required autocomplete="name"></label><label>連絡先（電話など）<input type="text" name="contact"></label></div>
+</div>
+<div class="request-side">
+<div class="request-letter"><label>送る文章<textarea id="request-text" rows="9" readonly></textarea></label>
+<div class="btn-row"><button class="btn" type="button" id="request-copy">文章をコピーする</button><a class="btn" id="request-send" href="https://ig.me/m/kitanarashino.tewatashi.lib" target="_blank" rel="noopener" hidden><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagramを開いて送る</a></div>
+<p class="m-0" id="request-status" role="status"></p>
+</div>
+<img width="216" height="622" loading="lazy" src="assets/images/person-message.webp" alt="スマホでメッセージを打つ人">
+</div>
+<div class="request-more">
+<p class="m-0">日程が決まっていなくても、<span class="nb">相談できます。</span></p>
+<a class="btn" href="https://ig.me/m/kitanarashino.tewatashi.lib" target="_blank" rel="noopener"><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagramで相談する</a>
+<details class="regular"><summary>毎月使いたい方・お教室の方へ</summary><p>1か月に合計4時間以上使う方は、偶数月の1日に受付が始まる前に予約できます。前の月の20日までに、メッセージでご相談ください。</p><p>お教室は、半年分までまとめて予約できます（火曜・金曜をのぞく）。火曜・金曜に続けて使えるのは、月に1回までです。</p><p>こちらの都合で、日にちの変更をお願いすることがあります。</p></details>
+</div>
+</form>
+</div><div class="board" aria-hidden="true"></div></section>
 
 </main>
 <footer class="carpet footer">
@@ -91,15 +154,19 @@
 <div class="foot wrap">
 <div>
 <p class="foot-name">北習志野てわたし図書館</p>
-<p class="foot-address">〒274-0063<br>千葉県船橋市<span class="nb">習志野台2-49-14 1階</span><br><a href="tel:09018567812">090-1856-7812</a></p>
+<p class="foot-address">〒274-0063<br>千葉県船橋市<span class="nb">習志野台2-49-14 1階</span></p>
 </div>
-<p class="foot-hours"><strong>図書館</strong>　火曜・金曜 11時〜17時<br><strong>レンタル</strong>　24時間・365日</p>
+<p class="foot-hours"><strong>図書館</strong>　火曜・金曜 11時〜17時<br><strong>てわたしを借りる</strong>　24時間・365日</p>
 <nav class="foot-nav" aria-label="フッター">
 <a href="index.html">トップ</a>
-<a href="borrow.html">本の借り方・返し方</a>
-<a href="rental.html">てわたしを借りる</a>
+<a href="guide.html">はじめての方へ</a>
+<a href="borrow.html">本を借りる</a>
+<a href="calendar.html">開館日・イベント</a>
+<a href="rental.html" aria-current="page">てわたしを借りる</a>
+<a href="about.html">私たちのこと</a>
+<a href="access.html">行き方</a>
 <a href="donate.html">本を寄贈する</a>
-<a href="https://www.instagram.com/kitanarashino.tewatashi.lib/" target="_blank" rel="noopener">Instagram</a>
+<a href="https://www.instagram.com/kitanarashino.tewatashi.lib/" target="_blank" rel="noopener"><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagram</a>
 </nav>
 <p class="copy">© 北習志野てわたし図書館</p>
 </div>

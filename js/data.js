@@ -6,6 +6,8 @@ window.TEWATASHI = {
   // いつも開いている曜日（日=0 月=1 火=2 水=3 木=4 金=5 土=6）
   weekly: [2, 5],
 
+  // お休み・イベントは、ふだんはGoogleカレンダーから入ります（js/calendar-data.js）。
+  // 下の closed・opened は、カレンダーより優先したいときだけ使ってください。
   // 開館曜日だけれど、お休みする日
   closed: ['2027-01-01'],
 
@@ -17,19 +19,23 @@ window.TEWATASHI = {
     // { date: '2027-01-16', time: '14時〜16時', title: 'イベントの名前', text: 'イベントの説明' },
   ],
 
-  // 最近のてわたし。上に書いたものから順に並びます
+  // 最近のてわたし。本の目次の形で、上に書いたものから順に並びます。新しい話は、いちばん上に足してください
+  // date は、出た年と月です（'2026-06' の形）
   news: [
     {
+      date: '2026-06',
       title: '図書館から、ラジオです。',
-      text: '「キタナララヂオ」で、館長のカナエの話を聴く',
+      text: '「キタナララヂオ」で、館長の話を聴く',
       url: 'https://open.spotify.com/episode/7e177iLTTH4kxaq0A1zgjg',
     },
     {
+      date: '2026-03',
       title: '子ども記者さんから、本を2冊。',
       text: '船橋市の「子ども記者通信」を読む',
       url: 'https://www.city.funabashi.lg.jp/shisei/kouhou/011/02/47/p145339.html',
     },
     {
+      date: '2023-01',
       title: '図書館で、みそづくり。',
       text: '冬まつりの話を、船橋経済新聞で読む',
       url: 'https://funabashi.keizai.biz/headline/3158/',

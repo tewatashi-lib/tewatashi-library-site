@@ -19,3 +19,11 @@
   window.addEventListener('scroll', update, { passive: true });
   update();
 })();
+
+// 「最近のてわたし」「紹介された記事・ラジオ」の絵を、ページを開くたびに2枚からランダムに選ぶ
+(() => {
+  const img = document.querySelector('.toc-who');
+  if (!img || Math.random() < 0.5) return;
+  img.src = 'assets/images/person-megaphone-run.webp';
+  img.alt = '手紙を持って走りながら、メガホンで知らせる人';
+})();
