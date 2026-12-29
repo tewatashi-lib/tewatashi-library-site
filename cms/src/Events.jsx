@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { cleanBlocks, EVENT_MAX, eventDraftOf, eventId, eventStart, parseBody, siteBlocks, siteItem } from './content'
+import { cleanBlocks, EVENT_MAX, eventDraftOf, eventId, eventStart, parseBody, secondsOf, siteBlocks, siteItem } from './content'
 import Dialog from './Dialog'
 import { EditBar, PersonPicker, Preview, useSmall } from './parts'
 import useDoc from './useDoc'
@@ -37,7 +37,7 @@ export function EventHome({ items, live, onOpen, say }) {
     win.document.querySelectorAll('#event-list .ev-open').forEach((button) => {
       const e = site.eventOf(Number(button.dataset.day), Number(button.dataset.n))
       const item = itemFor(latest.current.items, e, site.sameName)
-      const [label, done] = item?.changed ? ['直しが未公開'] : item && !item.live ? ['下書きあり'] : !e.post.written ? ['紹介がまだ'] : item ? ['ここで書いた紹介', true] : []
+      const [label, done] = item?.changed ? ['直しが未公開'] : item && !item.live ? ['下書きあり'] : !e.post.written ? ['紹介がまだ'] : item && !e.first ? ['ここで書いた紹介', true] : []
       if (!label) return
       const badge = win.document.createElement('i')
       badge.className = `ad-badge${done ? ' is-done' : ''}`; badge.style.fontStyle = 'normal'; badge.textContent = label
@@ -48,6 +48,7 @@ export function EventHome({ items, live, onOpen, say }) {
   const ready = () => {
     const win = frame.current.contentWindow, doc = win.document
     decorate()
+    win.TEWATASHI_CALENDAR_LIVE?.then((changed) => changed && decorate())
     win.scrollTo(0, scroll.current)
     win.addEventListener('scroll', () => { scroll.current = win.scrollY }, { passive: true })
     doc.addEventListener('click', (click) => {
@@ -73,6 +74,11 @@ export function EventEditor({ event, sameName, item, adopt, others, onAdopt, onB
   const [start] = useState(() => {
     if (!item) return eventStart(event, sameName)
     const names = [...new Set([...item.names, sameName(event.name)])]
+    // カレンダーのほうがあとに直されていたら、いまサイトに出ているその内容から始める
+    if (event.first && secondsOf(item.updatedAt) <= event.edited) {
+      const now = eventStart(event, sameName)
+      return { ...now, form: { ...now.form, names, base: item.base, tone: item.tone, person: item.person, days: { ...JSON.parse(item.daysJson), ...now.form.days } } }
+    }
     return { form: { title: item.title, names, base: item.base, tone: item.tone, person: item.person, buttons: JSON.parse(item.buttonsJson), days: JSON.parse(item.daysJson) }, blocks: parseBody(item.bodyJson) }
   })
   const key = item?.base || item?.names[0] || start.form.base || start.form.names[0]
@@ -111,7 +117,7 @@ export function EventEditor({ event, sameName, item, adopt, others, onAdopt, onB
           <div dangerouslySetInnerHTML={{ __html: event.hall }} />
           {!preview && <a className="ad-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener">日にち・時間・名前は、Googleカレンダーで直す</a>}
         </section>
-        {!preview && event.managed && <p className="ad-warn">この予定は、Googleカレンダーの説明に書いた「空き」「お知らせ」「紹介文」が先に出ます。文章はカレンダーで直し、ここでは絵と色だけを変えてください。</p>}
+        {!preview && event.managed && <p className="ad-warn">この予定は、Googleカレンダーからも内容が入ります。ここかカレンダーの、あとから直したほうがサイトに出ます。</p>}
         {preview ? <Preview blocks={preview.day} /> : <section {...zone('day', `${event.date.split('（')[0]}だけ`, 'ほかの日には出ません')}>
           <div className="ad-status"><b>空き</b><div className="ad-seg" role="group" aria-label="この日の空き">{statuses.map((s) => <button key={s} type="button" disabled={busy} aria-pressed={(day.status || '') === s} onClick={() => setDay({ status: s })}>{s || '出さない'}</button>)}</div></div>
           {editor('day', { placeholder: 'この日だけのお知らせを書く（今月のテーマ、持ち物、写真など）', initialContent: day.blocks, onChange: (blocks) => setDay({ blocks: structuredClone(blocks) }) })}

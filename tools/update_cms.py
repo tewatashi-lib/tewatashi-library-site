@@ -199,6 +199,12 @@ def text_field(value, limit):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def seconds_of(document):
+    """公開した時刻（秒）。カレンダーと、あとから直したほうを出すため"""
+    value = document.get("fields", {}).get("publishedAt", {}).get("timestampValue", "")
+    return int(datetime.fromisoformat(value[:19] + "+00:00").timestamp()) if value else 0
+
+
 def read_event(document):
     """イベントの紹介1件を、サイトの形にする。出せないものは None"""
     fields = document.get("fields", {})
@@ -232,6 +238,7 @@ def read_event(document):
         "blocks": site_blocks(body),
         "buttons": [b for b in links if b["label"] and b["url"]][:3],
         "days": dates,
+        **({"at": seconds} if (seconds := seconds_of(document)) else {}),
     }
 
 

@@ -135,6 +135,7 @@ def read_events(ics):
             "all_day": all_day,
             "title": re.sub(r"\\(.)", r"\1", title),
             **read_note(plain((get("DESCRIPTION") or ("", ""))[1])),
+            "edited": int(parse_time(*(get("LAST-MODIFIED") or get("DTSTAMP")))[0].replace(tzinfo=JST).timestamp()) if get("LAST-MODIFIED") or get("DTSTAMP") else 0,
             "rrule": (get("RRULE") or ("", ""))[1],
             "replaces": parse_time(*get("RECURRENCE-ID"))[0] if get("RECURRENCE-ID") else None,
             "exdates": [parse_time(p, v)[0] for n, p, vs in props if n == "EXDATE" for v in vs.split(",")],
@@ -257,6 +258,7 @@ def build(ics, today, known=()):
             event = {"title": title, "time": span}
             if e["public"]:
                 event["managed"] = True
+                event["edited"] = e["edited"]  # 管理画面と、あとから直したほうを出すため
                 if e["status"] is not None:
                     event["status"] = e["status"]
                 if e["today"]:

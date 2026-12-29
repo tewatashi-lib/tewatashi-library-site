@@ -142,6 +142,10 @@ test('イベント：保存する形と、書き出し（JavaScript と Python�
   assert.ok(photosOf(d).includes('D'.repeat(20)))
   const fields = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? { arrayValue: { values: v.map((stringValue) => ({ stringValue })) } } : { stringValue: v }]))
   assert.deepEqual(JSON.parse(python('u.read_event(d)', { name: 'x/published/e1', fields })), siteItem({ ...d, id: 'e1' }))
+  // 公開した時刻。Firestoreの時刻でも、文字でも、Pythonでも同じ秒になる
+  const at = '2026-12-29T15:47:33.987654Z', dated = siteItem({ ...d, id: 'e1', publishedAt: at })
+  assert.equal(dated.at, 1798559253); assert.deepEqual(siteItem({ ...d, id: 'e1', publishedAt: { toMillis: () => Date.parse(at) } }), dated)
+  assert.deepEqual(JSON.parse(python('u.read_event(d)', { name: 'x/published/e1', fields: { ...fields, publishedAt: { timestampValue: at } } })), dated)
   assert.throws(() => eventDraftOf({ ...start.form, buttons: [{ label: '押す', url: 'http://x.com' }] }, [], '2026-01-01'), /https/)
   assert.match(await eventId('会'), /^[0-9a-f]{20}$/)
   const bad = { ...fields, person: { stringValue: 'nai' }, tone: { stringValue: 'x' }, buttonsJson: { stringValue: '[{"label":"a","url":"javascript:1"}]' }, daysJson: { stringValue: '{"x":{"status":"満席"},"2027-01-01":{"blocks":"a"}}' } }

@@ -1,5 +1,6 @@
 // 「てわたしを借りる」：いま申し込める期間、1か月の空き状況、予約メッセージづくり
-(() => {
+(async () => {
+  await window.TEWATASHI_CALENDAR_LIVE; // 最新のカレンダーを確かめてから出す（js/calendar-fresh.js）
   const calendar = window.TEWATASHI_CALENDAR || {};
   const WEEK = '日月火水木金土';
   const DAY = 864e5;

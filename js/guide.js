@@ -1,5 +1,5 @@
 // トップと「はじめての方へ」：つぎの開館日を、data-next の付いた場所に入れる。決め方は js/home.js と同じ
-(() => {
+const showNext = () => {
   const DAY = 864e5;
   const data = window.TEWATASHI;
   const calendar = window.TEWATASHI_CALENDAR || {};
@@ -30,4 +30,6 @@
   set('label', x > today ? `${offToday ? '今日はお休みです。' : ''}つぎに開くのは` : minute < opens ? '今日は開館日です' : 'いま、開いています');
   set('open', `${day.getUTCMonth() + 1}月${day.getUTCDate()}日（${'日月火水木金土'[day.getUTCDay()]}）`);
   set('hours', `${clock(opens)}〜${clock(closes)}`);
-})();
+};
+showNext();
+window.TEWATASHI_CALENDAR_LIVE?.then((changed) => changed && showNext());

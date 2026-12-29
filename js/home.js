@@ -83,19 +83,23 @@ const showShelf = () => {
       Object.entries(own.days).forEach(([day, d]) => {
         dates[day] = { ...dates[day], status: d.status, blocks: d.blocks || [] };
       });
-      merged.set(own, { ...file, match: own.id, person: own.person, tone: own.tone, dates, own: own.blocks.length ? own : null });
+      merged.set(own, { ...file, match: own.id, person: own.person, tone: own.tone, dates, at: own.at, own: own.blocks.length ? own : null });
     }
     return merged.get(own);
   };
   const eventsOf = (x) => [
     ...(calendar[iso(x)]?.events || []).map((e) => {
-      const theDay = infoOf(e.title)?.dates?.[iso(x)];
+      const info = infoOf(e.title);
+      const theDay = info?.dates?.[iso(x)];
+      const first = Boolean(e.managed) && !(info?.at > (e.edited || 0));
       return {
         title: e.title,
         time: e.time ? span(e.time) : theDay?.time || '時間はお問い合わせください',
-        status: e.status ?? theDay?.status,
-        today: e.today, // この日のお知らせ
-        managed: e.managed, // 「公開：する」で書いた予定。管理画面より、カレンダーの説明を先に使う
+        status: first ? e.status : theDay?.status,
+        today: first ? e.today : '', // この日のお知らせ
+        managed: e.managed, // 「公開：する」で書いた予定
+        edited: e.edited, // カレンダーで最後に直した時刻（秒）
+        first, // カレンダーの説明を使う。管理画面であとから直していたら、そちらを使う
         note: e.note,
         text: '',
       };
@@ -211,7 +215,7 @@ const showShelf = () => {
   const postOf = (event) => {
     const info = infoOf(event.title);
     const ask = [{ label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }];
-    if (info?.own && !(event.managed && event.note)) return { written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
+    if (info?.own && !(event.first && event.note)) return { written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
     const note = event.note ? readNote(event.note) : null;
     return {
       written: Boolean(note || info?.blocks),
@@ -236,7 +240,7 @@ const showShelf = () => {
     const info = infoOf(event.title) || {};
     const post = postOf(event);
     const blocks = [
-      ...(event.today ? [{ type: 'note', text: event.today }] : info.dates?.[iso(x)]?.blocks || []),
+      ...(event.today ? [{ type: 'note', text: event.today }] : (!event.first && info.dates?.[iso(x)]?.blocks) || []),
       ...(post.written ? post.blocks : [
         { type: 'text', text: event.text || 'くわしい内容は、いま準備しています。' },
         { type: 'text', text: '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。' },
@@ -283,10 +287,16 @@ ${hallOf(x)}${postBody(x, n)}`);
       const event = eventsOf(x)[n];
       const file = fileInfoOf(event.title);
       const info = infoOf(event.title);
+      const others = othersOf(x, event);
+      // 書き始めの内容。カレンダーの説明が出ている日は、それを入れておく
+      const dates = { ...info?.dates };
+      [{ day: x, e: event }, ...others].forEach(({ day, e }) => {
+        if (e.first) dates[iso(day)] = { status: e.status, blocks: e.today ? [{ type: 'note', text: e.today }] : [] };
+      });
       return {
         x, n, day: iso(x), date: fullLabel(x), time: event.time, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
-        managed: Boolean(event.managed), base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
-        post: postOf(event), dates: info?.dates || {}, others: othersOf(x, event).map(({ day, e }) => ({ date: fullLabel(day), time: e.time, name: e.title })),
+        managed: Boolean(event.managed), first: event.first, edited: event.edited || 0, base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
+        post: postOf(event), dates, others: others.map(({ day, e }) => ({ date: fullLabel(day), time: e.time, name: e.title })),
       };
     },
   };
@@ -559,10 +569,10 @@ ${hallOf(x)}${postBody(x, n)}`);
       .join('') || '<p>いまのところ、決まっているイベントはありません。</p>';
 };
 
-// 書き出しずみの内容で、すぐに出す。そのあとに公開したものがあれば、出し直す（js/live.js）
+// 書き出しずみの内容で、すぐに出す。そのあとに公開したものがあれば、出し直す（js/live.js と js/calendar-fresh.js）
 const showAll = () => {
   showNews();
   showShelf();
 };
 showAll();
-window.TEWATASHI_LIVE?.then((changed) => changed && showAll());
+[window.TEWATASHI_LIVE, window.TEWATASHI_CALENDAR_LIVE].forEach((live) => live?.then((changed) => changed && showAll()));

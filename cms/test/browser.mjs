@@ -180,7 +180,7 @@ try {
   assert.deepEqual([await field(b).getByText('つぎの文章です。').count(), await field(b).locator('.post-note').count()], [1, 2])
   await field(b).getByText('つぎの文章です。').dblclick(); await b.locator('.ad-pop').waitFor(); await b.waitForTimeout(400); await shot(b, 'pc-2-select')
   await b.locator('.ad-pop').getByRole('button', { name: '太字' }).click(); assert.ok(await field(b).locator('strong').count() > 1)
-  await b.keyboard.press('ArrowRight'); await field(b).getByText('はじめの文章です。').hover(); await b.locator('.bn-side-menu').waitFor()
+  await b.keyboard.press('ArrowRight'); await b.locator('.ad-pop').waitFor({ state: 'hidden' }); await b.waitForTimeout(300); await field(b).getByText('はじめの文章です。').hover(); await b.locator('.bn-side-menu').waitFor(); await b.waitForTimeout(300)
   await b.locator('.bn-side-menu button').first().click(); await b.locator('.bn-suggestion-menu').getByText('小見出し').waitFor(); await b.waitForTimeout(400); await shot(b, 'pc-3-plus'); await b.keyboard.press('Escape')
   await b.evaluate(() => window.scrollTo(0, 0)); await b.waitForTimeout(200); await shot(b, 'pc-4-write')
   for (const width of [1000, 1239, 1240, 1500, 1280]) {
@@ -338,6 +338,36 @@ try {
   failing = true; await button(b, 'いますぐ更新').click(); await said(b, '更新の途中で失敗しました'); failing = false
   await addKey('old'); await a.reload(); await button(a, 'いますぐ更新').click(); await said(a, '鍵の期限が切れている'); await fits(a, '更新のボタン'); await shot(a, 'phone-8-now')
   step('いますぐ更新。カレンダーに足した予定が出る。失敗したときは、わけを出す')
+
+  // ミューズがカレンダーに書いた予定。管理画面とカレンダーの、あとから直したほうが出る
+  const muse = { title: '新年会', time: [660, 720], managed: true, edited: Math.floor(Date.now() / 1000) - 60, status: '残りわずか', today: 'カレンダーのお知らせ', note: 'カレンダーの文章。' }
+  const other = { ...muse, today: '', status: '満席' }
+  calendar[iso(3)] = { events: [muse] }; calendar[iso(12)] = { events: [other] }; files['js/calendar-data.js'] = calendarFile()
+  await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click()
+  assert.equal(await field(b).innerText(), 'カレンダーの文章。'); assert.match(await theDay(b).innerText(), /カレンダーのお知らせ/); assert.equal(await button(b, '残りわずか').getAttribute('aria-pressed'), 'true')
+  await field(b).click(); await b.keyboard.press('End'); await b.keyboard.type('管理画面で足した。'); await button(b, '満席').click(); await publish(b, '更新する')
+  const party = async (n) => { const s = await open(mobile, `${sub}calendar.html#event-${iso(n)}-1`); await s.waitForTimeout(500); const text = await s.locator('dialog[open] .post').innerText(), row = await s.locator('#event-list .ev-open').filter({ hasText: '新年会' }).allInnerTexts(); await s.close(); return [text, row.join('|')] }
+  let [text, row] = await party(3)
+  assert.match(text, /管理画面で足した/); assert.match(text, /カレンダーのお知らせ/); assert.match(row, /満席.*\|.*満席/s); assert.doesNotMatch(row, /残りわずか/)
+  assert.match((await party(12))[0], /管理画面で足した/)
+  Object.assign(muse, { edited: Math.floor(Date.now() / 1000) + 60, note: 'ミューズが直した文章。', status: '', today: '' }); files['js/calendar-data.js'] = calendarFile()
+  ;[text, row] = await party(3)
+  assert.match(text, /ミューズが直した文章/); assert.doesNotMatch(text, /管理画面で足した|お知らせ/); assert.equal(row.match(/満席/g).length, 1)
+  await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click(); assert.equal(await field(b).innerText(), 'ミューズが直した文章。'); await button(b, '一覧へもどる').click()
+  step('ミューズの予定は、管理画面とカレンダーの、あとから直したほうが出る')
+
+  // ブラウザが前のカレンダーを覚えていても、開けば最新になる
+  const old = JSON.stringify({ [iso(0)]: {}, [iso(2)]: { open: [600, 900], events: [{ title: '前の予定', time: null }] } })
+  for (const name of ['calendar.html', 'index.html', 'guide.html', 'rental.html']) {
+    const page = await wide.newPage(); page.on('pageerror', (e) => problems.push(e.message))
+    await page.route('**/js/calendar-data.js', (r) => (r.request().resourceType() === 'script' ? r.fulfill({ contentType: 'text/javascript', body: `window.TEWATASHI_CALENDAR = ${old}` }) : r.continue()))
+    await page.goto(root + name); await page.waitForTimeout(600)
+    const seen = await page.evaluate(() => document.body.innerText)
+    assert.doesNotMatch(seen, /前の予定|10時〜15時/, name); if (name === 'calendar.html') assert.match(seen, /新年会/)
+    if (name === 'rental.html') assert.ok(await page.locator('#round-now').innerText())
+    await page.close()
+  }
+  step('カレンダーは、開くたびに最新になる')
 
   const kept = saved()
   await assert.rejects(exportNews('127.0.0.1:1')); assert.equal(saved(), kept)

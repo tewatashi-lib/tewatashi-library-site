@@ -168,6 +168,8 @@ export function eventDraftOf(form, blocks, today) {
   if (photosOf(draft).length > PHOTOS_MAX) throw new Error(`写真は、1つの会に${PHOTOS_MAX}枚までです。`)
   return draft
 }
+// 時刻を秒にする。Firestoreの時刻か、文字の時刻
+export const secondsOf = (t) => Math.floor((t?.toMillis ? t.toMillis() : Date.parse(t || 0)) / 1000) || 0
 // 公開中の記事を、サイトの js/cms-data.js と同じ形にする（tools/update_cms.py と同じ結果になる）
 export function siteItem(d) {
   if (d.kind === 'news') {
@@ -175,7 +177,7 @@ export function siteItem(d) {
     return { id: d.id, date: d.date, title: d.title, text: d.text, ...(d.cover && { image: coverOf(d) }), ...(d.url ? { url: d.url } : { blocks }) }
   }
   const days = Object.fromEntries(Object.entries(JSON.parse(d.daysJson)).map(([day, v]) => [day, { ...(v.status && { status: v.status }), ...(v.blocks && { blocks: siteBlocks(cleanBlocks(v.blocks)) }) }]))
-  return { id: d.id, names: d.names, base: d.base, tone: d.tone, person: d.person, blocks: siteBlocks(parseBody(d.bodyJson)), buttons: JSON.parse(d.buttonsJson), days }
+  return { id: d.id, names: d.names, base: d.base, tone: d.tone, person: d.person, blocks: siteBlocks(parseBody(d.bodyJson)), buttons: JSON.parse(d.buttonsJson), days, ...(d.publishedAt && { at: secondsOf(d.publishedAt) }) }
 }
 
 // ---- サイトの形のブロックを、エディタの形に戻す。いま出ている紹介を、続きから直せるようにするため
