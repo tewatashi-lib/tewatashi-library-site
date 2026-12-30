@@ -4619,3 +4619,21 @@ body:has(.sheet[open], .day-sheet[open]) {
     bottom: 0.5% !important;
   }
 }
+/* スマホで、言葉の途中で改行しない（js/site.js が、言葉の切れ目に <wbr> を入れたときだけ） */
+@media (max-width: 860px) {
+  .phrase body {
+    word-break: keep-all;
+  }
+}
+/* スマホで、行の終わりの「。」「、」を見えなくする（js/site.js が付ける） */
+@media (max-width: 860px) {
+  /* 幅は残して、改行の場所が変わらないようにする */
+  .mark.is-end {
+    color: transparent;
+  }
+  /* 中央ぞろえの文と、閉じかっこの前は、幅もなくす */
+  .mark.is-gone {
+    font-size: 0;
+    letter-spacing: 0;
+  }
+}
