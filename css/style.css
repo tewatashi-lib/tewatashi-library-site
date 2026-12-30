@@ -3670,9 +3670,11 @@ body:has(.sheet[open], .day-sheet[open]) {
     position: relative;
     display: flex;
     align-items: center;
-    height: auto;
-    min-height: 112px;
-    padding: 14px 0 18px;
+    /* 緑のところは、どのページも同じ高さ。文は、この中に収まる長さで書く */
+    box-sizing: border-box;
+    height: 123px;
+    min-height: 0;
+    padding: 0 0 4px;
   }
   .fh-text {
     width: 100%;
@@ -3734,15 +3736,28 @@ body:has(.sheet[open], .day-sheet[open]) {
     width: 84px;
     height: 64px;
   }
-  .page-guide .edition-other {
-    margin-top: 4px;
-    padding-right: 86px;
-    font-size: 14px;
-    line-height: 1.6;
+  /* 見出し、案内、もう片方への入り口の3行 */
+  .page-guide .phero h1 {
+    font-size: clamp(22px, 7vw, 27px);
+    white-space: nowrap;
   }
-
+  .page-guide .fh {
+    padding: 6px 0 0;
+  }
+  .page-guide .fh-text .page-lead,
+  .page-guide .guide-top .open-now {
+    margin-top: 0;
+    font-size: clamp(13px, 3.8vw, 15px);
+    white-space: nowrap;
+  }
+  .page-guide .edition-other {
+    margin-top: 0;
+    font-size: clamp(13px, 3.6vw, 14px);
+    line-height: 1.6;
+    white-space: nowrap;
+  }
   .page-guide .edition-other a {
-    padding: 11px 0;
+    padding: 9px 0 13px;
   }
 
   /* トップ：開館日を1行にして、3つのボタンまで最初の画面に入れる */
@@ -3915,31 +3930,32 @@ body:has(.sheet[open], .day-sheet[open]) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
-    padding-top: 12px;
+    padding-top: 8px;
     text-align: center;
   }
-  .guide-top .page-lead,
-  .guide-top .edition-other {
+  .guide-top .page-lead {
     display: none;
   }
   .page-guide .guide-top .open-now {
     display: block;
-    margin-top: 4px;
-    padding: 0 96px 0 0;
+    padding: 0;
     background: none;
     color: #ffffff;
-    font-size: 15px;
+    line-height: 1.5;
+    white-space: normal; /* 「今日はお休みです。」が付く日は、2行になる */
   }
   .page-guide .guide-top .open-now b {
-    margin-left: 6px;
-    font-size: 16px;
+    margin: 0 4px;
+    font-size: inherit;
+    white-space: nowrap;
   }
-  .guide-top .open-now > span:last-child {
-    display: block;
+  /* 絵は、文字と重ならない大きさにする */
+  .page-guide .phero .fh-img {
+    width: clamp(44px, calc(70vw - 180px), 76px);
+    height: auto;
   }
-  .page-guide .guide-top .fh-img {
-    width: 100px;
-    height: 72px;
+  .page-guide .phero:not(.guide-top) .fh-img {
+    width: clamp(44px, 16vw, 62px);
   }
   .facts p {
     margin: 0;
@@ -3955,7 +3971,7 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
   .page-guide main > .guide-top ~ .ask {
     order: 1;
-    margin-top: 10px;
+    margin-top: 4px;
     padding: 0;
     background: none;
     color: inherit;
@@ -4042,7 +4058,7 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
   .cal-month .vac-day,
   .cal-month .vac-blank {
-    height: clamp(44px, calc((100svh - 362px) / 6), 60px);
+    height: clamp(44px, calc((100svh - 373px) / 6), 60px);
     min-height: 0;
   }
   .cal-month .vac-key {
@@ -4052,6 +4068,27 @@ body:has(.sheet[open], .day-sheet[open]) {
   .cal-month .vac-help {
     margin: 2px 0 0;
     font-size: 13px;
+  }
+}
+@media (max-width: 860px) {
+  .btn:has(.btn-tag) {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  .btn-tag {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: #587221;
+    color: #ffffff;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+}
+/* スマホ：文の中のリンク。見た目はそのままで、押せる所を上下に広げる */
+@media (max-width: 860px) {
+  .page-guide :is(.pr p, dd) a:not(.btn) {
+    padding-block: 11px;
   }
 }
 /* ===== スマホ：てわたしを借りる。はじめの画面と、予約の3つの画面（js/rental.js の RENT） ===== */
@@ -4166,6 +4203,15 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
 
   /* 1 日にち */
+  .step-title {
+    margin: 10px 0 4px;
+    font-size: min(18px, 4.7vw);
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  html:not([data-step='1']) .step-title {
+    display: none;
+  }
   html[data-step] #vacancy > .heading,
   html[data-step] #reserve .heading,
   html[data-step] .rent-ask-lead,
@@ -4210,7 +4256,7 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
   html[data-step='1'] .vac-day,
   html[data-step='1'] .vac-blank {
-    height: clamp(44px, calc((100svh - 346px) / 6), 64px);
+    height: clamp(44px, calc((100svh - 380px) / 6), 64px);
     min-height: 0;
   }
   html[data-step='1'] .vac-key {
@@ -4370,8 +4416,8 @@ body:has(.sheet[open], .day-sheet[open]) {
 }
 @media (max-width: 389px) {
   .page-borrow .fh-text .page-lead {
-    padding-right: 84px;
-    font-size: 14px;
+    padding-right: 70px;
+    font-size: clamp(13px, 3.8vw, 14px);
   }
   .page-borrow .sp .pl {
     height: 104px;
@@ -4387,5 +4433,17 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
   .fh-text .page-lead {
     padding-right: 76px;
+  }
+}
+/* 私たちのこと：文が長いので、2行に収まる大きさにする */
+@media (max-width: 860px) {
+  .page-about .fh-text .page-lead {
+    padding-right: 0;
+    font-size: clamp(12.5px, 3.6vw, 15px);
+    white-space: nowrap;
+  }
+  .page-about .fh-img {
+    width: clamp(56px, 20vw, 96px);
+    height: 76px;
   }
 }

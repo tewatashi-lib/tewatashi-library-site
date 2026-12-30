@@ -227,7 +227,7 @@ const showShelf = () => {
     const others = othersOf(x, event);
     return `
 ${blocksHtml(blocks)}
-<div class="post-foot">${post.buttons.map((b) => outside(b.url, b.label, 'btn')).join('')}</div>
+<div class="post-foot">${post.buttons.map((b) => outside(b.url, b.label, 'btn')).join('')}<a class="btn sp-only" href="access.html">行き方を見る</a></div>
 ${others.length ? `<h3>ほかの日</h3><ul class="post-days">${others.map(({ day, i, e }) => `<li><button type="button" class="ev-link" data-day="${day}" data-n="${i}">${fullLabel(day)}</button>　${esc(e.time)}</li>`).join('')}</ul>` : ''}
 ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(post.source.url, 'Instagramの投稿')}をもとに書きました。<span class="nb">来る前に、最新の投稿も見てください。</span></p>` : ''}`;
   };
@@ -450,7 +450,8 @@ ${hallOf(x)}${postBody(x, n)}`);
         return line;
       });
       const more = el('a', 'btn', open ? '本の借り方・返し方' : '空いている日を見る');
-      more.href = open ? 'borrow.html' : 'rental.html#vacancy';
+      // スマホでは、見ていた日を予約の画面へ引きつぐ（js/rental.js）
+      more.href = open ? 'borrow.html' : `rental.html${narrow.matches ? `?day=${iso(x)}` : ''}#vacancy`;
       box.replaceChildren(
         title,
         big,

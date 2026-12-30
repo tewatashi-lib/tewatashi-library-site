@@ -278,7 +278,7 @@ try {
     const post = page.locator('dialog[open] .post'); await post.locator('h3').first().waitFor()
     const text = await post.innerText()
     assert.match(text, /書き足しました/); assert.match(text, /13時30分〜15時30分/); assert.equal(/今月のテーマは「冬」/.test(text), today)
-    assert.equal(await post.locator('.post-foot .btn').innerText(), '申し込む')
+    assert.equal(await post.locator('.post-foot .btn:not(.sp-only)').innerText(), '申し込む')
     assert.equal(await post.locator('h3.post-big').count(), today ? 1 : 0)
     if (today) { const img = post.locator('figure img'); await img.scrollIntoViewIfNeeded(); assert.ok(await img.evaluate(async (e) => { await e.decode(); return e.naturalWidth > 0 })); await fits(page, 'この日のお知らせ'); await shot(page, 'site-day-phone') }
     assert.match(await page.locator('dialog[open] .person').getAttribute('src'), /tea-time/); assert.match(await page.locator('dialog[open]').getAttribute('class'), /tone-red/)

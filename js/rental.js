@@ -438,4 +438,19 @@ const RENT = (() => {
   renderDetail();
   update();
   if (narrow.matches) RENT.onShow(document.documentElement.dataset.step);
+
+  // スマホ：開館日のカレンダーでお休みの日を見ていた人には、その日の窓を開いて見せる（js/home.js が ?day= を付ける）
+  const from = new URLSearchParams(location.search).get('day');
+  if (from) {
+    history.replaceState(history.state, '', location.pathname + location.hash); // 読みこみ直したときに、また開かないように
+    const x = Date.parse(from);
+    const n = (new Date(x).getUTCFullYear() - Y) * 12 + new Date(x).getUTCMonth();
+    if (narrow.matches && location.hash === '#vacancy' && calendar[from] && x >= today && n <= round.show) {
+      month = n;
+      picked = x;
+      renderGrid();
+      renderDetail();
+      openPopup();
+    }
+  }
 })();
