@@ -1,7 +1,6 @@
 // Googleカレンダーから自動で作られます。手で直しても、次の更新で消えます（tools/update_calendar.py）
 // 時刻は、0時からの分の数です
 window.TEWATASHI_CALENDAR = {
-  "2026-12-30": {},
   "2026-12-31": {},
   "2027-01-01": {"closed": true, "busy": [[600, 720]], "events": [{"title": "新年会", "time": [660, 720], "managed": true, "uid": "l7nb3d5lq61kc2n8ur92drf7sk@google.com", "edited": 1798565429, "status": "", "note": "誰でも参加できます。お気軽にどうぞ。\n\n参加費：1,000円\n定員：15名ほど\n\n申し込みは、北習志野てわたし図書館のInstagram DMからお願いします。\n\n申し込み：https://www.instagram.com/kitanarashino.tewatashi.lib"}]},
   "2027-01-02": {"busy": [[780, 1020]]},
@@ -130,5 +129,6 @@ window.TEWATASHI_CALENDAR = {
   "2027-05-05": {},
   "2027-05-06": {},
   "2027-05-07": {"open": [660, 1020]},
-  "2027-05-08": {}
+  "2027-05-08": {},
+  "2027-05-09": {}
 };
