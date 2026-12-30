@@ -79,7 +79,7 @@ window.TEWATASHI_CALENDAR = {
   "2027-03-15": {},
   "2027-03-16": {"open": [660, 1020], "busy": [[0, 1440]], "events": [{"title": "大人のときめきマルシェ", "time": null}]},
   "2027-03-17": {"busy": [[630, 690]]},
-  "2027-03-18": {"busy": [[590, 710]], "events": [{"title": "日本語リトミック(スマイルリトミック)", "time": [600, 690], "managed": true, "uid": "41pv1l2m2q185he35ii6ggmdmk@google.com", "edited": 1798561283, "status": "", "note": "イベント時間：①10:00〜10:40 ②10:50〜11:30\n\n音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。\n\n申し込みは、スマイルリトミックのInstagramからお願いします。\n申し込み：https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}]},
+  "2027-03-18": {"busy": [[590, 710], [810, 870]], "events": [{"title": "日本語リトミック(スマイルリトミック)", "time": [600, 690], "managed": true, "uid": "41pv1l2m2q185he35ii6ggmdmk@google.com", "edited": 1798561283, "status": "", "note": "イベント時間：①10:00〜10:40 ②10:50〜11:30\n\n音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。\n\n申し込みは、スマイルリトミックのInstagramからお願いします。\n申し込み：https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}, {"title": "マインドフルネス", "time": [810, 870], "managed": true, "uid": "c83pfqa281uj1572o8s0qqqk8c@google.com", "edited": 1798591228, "status": "", "note": "マインドフルネスは、日常から少し離れ、呼吸や五感を使って心と体を優しく整える実践方法です。日常に取り入れられる1分の習慣をおしゃべりを交えながら、楽しく体験してみませんか？\n\n参加費：初回無料、2回目以降1,500円\n定員：8名（女性限定）\n\n申し込みは、nowintheforest@gmail.com または公式LINEのチャットからお願いします。"}]},
   "2027-03-19": {"open": [660, 1020]},
   "2027-03-20": {},
   "2027-03-21": {},
