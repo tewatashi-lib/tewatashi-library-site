@@ -4447,3 +4447,54 @@ body:has(.sheet[open], .day-sheet[open]) {
     height: 76px;
   }
 }
+/* スマホのフッター：「はじめての方へ」の2つを、横にならべる */
+@media (max-width: 860px) {
+  .foot-nav {
+    gap: 0 28px;
+    font-size: min(15px, 4.3vw);
+  }
+  .foot-nav > a:first-child {
+    grid-column: 1 / -1;
+  }
+  .foot-nav small {
+    display: block;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+/* スマホのメニュー：背の低い画面でも、最後の行まで届くようにする */
+@media (max-width: 860px) {
+  .menu {
+    max-height: calc(100dvh - 72px);
+    box-sizing: border-box;
+    padding-bottom: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .menu a {
+    flex: none;
+    padding-block: clamp(5px, calc((100svh - 94px) / 22 - 15.5px), 8px);
+  }
+}
+/* メニューの右下の空いた所に、案内する人を1体。行き先の文字のほうを指さす */
+@media (max-width: 860px) {
+  .menu-who {
+    position: absolute;
+    right: 6vw;
+    bottom: 24px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: clamp(100px, 34vw, 140px);
+    aspect-ratio: 4 / 5;
+    border-radius: 3px 8px 8px 3px;
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.2) 0 10px, rgba(255, 255, 255, 0.18) 10px 12px, transparent 12px), #f2b632;
+    overflow: hidden;
+  }
+  .menu-who img {
+    width: auto;
+    height: 86%;
+    margin-left: 10px;
+    transform: scaleX(-1);
+  }
+}
