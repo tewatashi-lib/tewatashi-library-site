@@ -33,3 +33,30 @@ const showNext = () => {
 };
 showNext();
 window.TEWATASHI_CALENDAR_LIVE?.then((changed) => changed && showNext());
+
+// 「はじめての方へ」：スマホでは、質問を押すと答えが開く。パソコンでは、いつも全部見せる
+const askList = document.querySelector('.page-guide .guide-top ~ .ask .ask-list');
+if (askList) {
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const fold = () => {
+    askList.classList.toggle('is-fold', narrow.matches);
+    askList.querySelectorAll('dt').forEach((dt, i) => {
+      const button = dt.querySelector('.ask-open');
+      if (narrow.matches && !button) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'ask-open';
+        open.setAttribute('aria-expanded', 'false');
+        dt.nextElementSibling.id ||= `answer-${i + 1}`;
+        open.setAttribute('aria-controls', dt.nextElementSibling.id);
+        open.append(...dt.childNodes);
+        open.addEventListener('click', () => open.setAttribute('aria-expanded', String(open.getAttribute('aria-expanded') === 'false')));
+        dt.append(open);
+      } else if (!narrow.matches && button) {
+        button.replaceWith(...button.childNodes);
+      }
+    });
+  };
+  narrow.addEventListener('change', fold);
+  fold();
+}

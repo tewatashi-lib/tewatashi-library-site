@@ -281,7 +281,7 @@ try {
     assert.equal(await post.locator('.post-foot .btn').innerText(), '申し込む')
     assert.equal(await post.locator('h3.post-big').count(), today ? 1 : 0)
     if (today) { const img = post.locator('figure img'); await img.scrollIntoViewIfNeeded(); assert.ok(await img.evaluate(async (e) => { await e.decode(); return e.naturalWidth > 0 })); await fits(page, 'この日のお知らせ'); await shot(page, 'site-day-phone') }
-    assert.match(await page.locator('dialog .person').getAttribute('src'), /tea-time/); assert.match(await page.locator('dialog').getAttribute('class'), /tone-red/)
+    assert.match(await page.locator('dialog[open] .person').getAttribute('src'), /tea-time/); assert.match(await page.locator('dialog[open]').getAttribute('class'), /tone-red/)
     await page.locator('#sheet-close').click(); assert.equal(await page.locator('#event-list .ev-open em').count(), 1)
     if (today) await shot(page, 'site-event-phone')
     await page.close()

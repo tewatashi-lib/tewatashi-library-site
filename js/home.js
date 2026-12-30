@@ -30,6 +30,7 @@ const showNews = () => {
 };
 
 // ---- 開館日の本棚
+const openMonths = new Set(); // スマホで開いた月。出し直しても、開いたままにする
 let drawn; // 出し直すときに、前の「押したとき」の仕事を外す
 const showShelf = () => {
   drawn?.abort();
@@ -477,6 +478,8 @@ ${hallOf(x)}${postBody(x, n)}`);
     topMonth();
     return;
   }
+  // スマホでは、ページのはじめに、トップと同じ1か月のカレンダーを出す（パソコンでは css で隠す）
+  if ($('open-grid') && window.TEWATASHI_MONTH) topMonth();
 
   // ---- 「開館日・イベント」の本棚
   const shelf = $('week');
@@ -544,6 +547,8 @@ ${hallOf(x)}${postBody(x, n)}`);
   const nextDay = openToday ? today : allDays.find((x) => x > today && isOpen(x));
   if (nextDay !== undefined) {
     $('next-hours').textContent = `${span(hoursOf(nextDay))}　入館無料`;
+    // スマホの見出しの下に出す、1行の案内
+    if ($('next-line')) $('next-line').textContent = `${openToday ? '今日は' : `つぎは ${fullLabel(nextDay)}`} ${span(hoursOf(nextDay))}`;
     const events = eventsOf(nextDay);
     $('next-events').hidden = !events.length;
     $('next-events').innerHTML =
@@ -558,11 +563,13 @@ ${hallOf(x)}${postBody(x, n)}`);
     if (months[months.length - 1]?.m !== month(x)) months.push({ m: month(x), days: [] });
     months[months.length - 1].days.push({ x, events });
   });
+  // スマホでは、はじめの月だけ開いておき、つぎの月からはたたむ（css/style.css の .is-folded）。管理画面の中では、たたまない
+  const folds = window.parent === window;
   $('event-list').innerHTML =
     months
       .map(
-        ({ m, days }) => `
-<section class="ev-month"><h3>${m}月</h3><ul>${days
+        ({ m, days }, i) => `
+<section class="ev-month${folds && i && !openMonths.has(m) ? ' is-folded' : ''}" data-month="${m}"><h3>${m}月</h3>${folds && i ? `<button type="button" class="ev-fold" aria-expanded="${openMonths.has(m)}"><span>${m}月のイベント</span><span>${days.reduce((n, d) => n + d.events.length, 0)}件</span></button>` : ''}<ul>${days
           .map(
             ({ x, events }) => `
 <li><p class="ev-date" aria-label="${fullLabel(x)}"><b>${date(x)}</b>${WEEK[weekday(x)]}</p><div>${events
@@ -572,6 +579,14 @@ ${hallOf(x)}${postBody(x, n)}`);
           .join('')}</ul></section>`,
       )
       .join('') || '<p>いまのところ、決まっているイベントはありません。</p>';
+  $('event-list').querySelectorAll('.ev-fold').forEach((button) =>
+    button.addEventListener('click', () => {
+      const box = button.closest('.ev-month');
+      const folded = box.classList.toggle('is-folded');
+      button.setAttribute('aria-expanded', String(!folded));
+      openMonths[folded ? 'delete' : 'add'](Number(box.dataset.month));
+    }),
+  );
 };
 
 // 書き出しずみの内容で、すぐに出す。そのあとに公開したものがあれば、出し直す（js/live.js と js/calendar-fresh.js）

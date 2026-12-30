@@ -28,6 +28,7 @@
 <script src="js/calendar-data.js" defer></script>
 <script src="js/calendar-fresh.js" defer></script>
 <script src="js/event-data.js" defer></script>
+<script src="js/month-shelf.js" defer></script>
 <script src="js/home.js" defer></script>
 </head>
 <body class="page-calendar">
@@ -68,10 +69,17 @@
 <main>
 <section class="phero carpet">
 <div class="fh wrap">
-<div class="fh-text"><h1>開館日・イベント</h1><p class="page-lead">図書館は毎週火曜日と金曜日、<br>朝11時から夕方5時までです。</p></div>
+<div class="fh-text"><h1>開館日・イベント</h1><p class="page-lead sp-only" id="next-line">火曜・金曜の11時〜17時</p><p class="page-lead pc-only">図書館は毎週火曜日と金曜日、<br>朝11時から夕方5時までです。</p></div>
 <img class="fh-img" width="735" height="751" src="assets/images/person-calendar.webp" alt="棚のむこうから、ひょっこり顔を出す人">
 </div>
 <div class="board" aria-hidden="true"></div>
+</section>
+<section class="open-cal wrap cal-month sp-only" aria-label="1か月の開館日とイベント">
+<div class="vac-head"><p class="vac-month m-0" id="open-month" aria-live="polite"></p><div class="vac-move"><button class="btn-icon" type="button" id="open-prev" aria-label="前の月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M10 1L2 9L10 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button><button class="btn-icon" type="button" id="open-next" aria-label="つぎの月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M2 1L10 9L2 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button></div></div>
+<div class="vac-grid" id="open-grid"></div>
+<ul class="vac-key"><li><i class="vac-lib"></i>開館</li><li><i class="vac-busy"></i>イベント</li><li><i class="vac-hold"></i>時間は確認中</li></ul>
+<p class="vac-help">日にちを押すと、その日の予定が出ます。</p>
+<div class="vac-side"><div class="vac-detail" id="open-detail"></div></div>
 </section>
 <section class="wrap gap-l next">
 <div>
@@ -118,6 +126,10 @@
 </section>
 </div>
 <section class="wrap gap-l gap-end"><h2 class="heading">来る前に</h2><div class="btn-row"><a class="btn" href="guide.html">はじめての方へ</a><a class="btn" href="access.html">行き方を見る</a></div></section>
+<dialog id="day-sheet" class="day-sheet" aria-label="この日の予定">
+<div class="vac-detail" id="day-detail"></div>
+<button class="btn-icon btn-close" type="button" id="day-close">とじる</button>
+</dialog>
 <dialog id="event-sheet" class="sheet" aria-labelledby="sheet-title">
 <button class="btn-icon btn-close sheet-close" type="button" id="sheet-close" autofocus>とじる</button>
 <div id="sheet-body"></div>

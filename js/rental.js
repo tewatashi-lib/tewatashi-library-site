@@ -1,4 +1,40 @@
 // 「てわたしを借りる」：いま申し込める期間、1か月の空き状況、予約メッセージづくり
+
+// スマホでは、予約を「日にち」「内容」「送る」の3つの画面に分けて、1つずつ見せる（css/style.css の data-step）。
+// どの画面かは、アドレスの # で決まる。だから、ほかのページからも開けて、「戻る」で1つ前の画面にもどれる。
+// パソコンでは、いつも全部見せる
+const RENT = (() => {
+  const root = document.documentElement;
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const STEPS = { '#vacancy': '1', '#reserve': '2', '#send': '3' };
+  let topY = 0; // はじめの画面で見ていた位置
+  let clicked = false;
+  const rent = { narrow, onShow: () => {} };
+  const show = () => {
+    const before = root.dataset.step;
+    const step = STEPS[location.hash];
+    if (step) root.dataset.step = step;
+    else delete root.dataset.step;
+    document.querySelectorAll('#rent-steps a').forEach((a) => (a.hash === location.hash ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current')));
+    const byLink = clicked;
+    clicked = false;
+    if (!narrow.matches) return;
+    if (step) window.scrollTo(0, 0);
+    else if (before && byLink) document.querySelector(location.hash || 'main')?.scrollIntoView();
+    else if (before) window.scrollTo(0, topY);
+    rent.onShow(step);
+  };
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('a[href^="#"]')) return;
+    clicked = true;
+    if (!root.dataset.step) topY = window.scrollY;
+  }, true);
+  window.addEventListener('hashchange', show);
+  root.classList.add('has-steps');
+  show();
+  return rent;
+})();
+
 (async () => {
   await window.TEWATASHI_CALENDAR_LIVE; // 最新のカレンダーを確かめてから出す（js/calendar-fresh.js）
   const calendar = window.TEWATASHI_CALENDAR || {};
@@ -47,7 +83,6 @@
 
   // ---- 1か月の空き状況
   const grid = $('vacancy-grid');
-  const detail = $('vacancy-detail');
   let month = new Date(lastDay(M)).getUTCDate() - D < 7 ? M + 1 : M; // 月末は、つぎの月から見せる
   let picked = null;
 
@@ -86,11 +121,39 @@
         picked = x;
         renderGrid();
         renderDetail();
+        if (narrow.matches) openPopup();
       },
     });
   };
 
-  const renderDetail = () => {
+  // スマホでは、日にちを押すと、その日の空き状況が窓で出る。トップのカレンダー（js/home.js）と同じ動き
+  const popup = $('day-sheet');
+  const { narrow } = RENT;
+  let afterClose = null; // 窓が閉じて、「戻る」の処理も終わってからすること
+  const openPopup = () => {
+    renderDetail($('day-detail'));
+    // 「戻る」で、窓だけを閉じられるようにする
+    history.pushState({ day: true }, '');
+    popup.showModal();
+    popup.scrollTop = 0;
+  };
+  popup.addEventListener('click', (e) => {
+    if (e.target === popup) popup.close();
+  });
+  $('day-close').addEventListener('click', () => popup.close());
+  popup.addEventListener('close', () => {
+    const next = afterClose || (() => grid.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }));
+    afterClose = null;
+    if (!history.state?.day) return next();
+    // 戻ったときにブラウザが画面の位置を直すので、そのあとで動かす
+    window.addEventListener('popstate', () => setTimeout(next, 60), { once: true });
+    history.back();
+  });
+  window.addEventListener('popstate', () => {
+    if (popup.open && !history.state?.day) popup.close();
+  });
+
+  const renderDetail = (detail = $('vacancy-detail')) => {
     if (picked === null) {
       detail.replaceChildren(el('h3', '', '日にちを選んでください'), el('p', 'm-0', '予約の入っている時間と、料金が出ます。そのまま、下の予約の欄にも入れられます。'));
       return;
@@ -126,15 +189,25 @@
         ? [row('', span(day.open), '奥のスペース', yen(PRICE.library)), row('', 'ほかの時間', '全体を貸し切り', yen(PRICE.whole))]
         : [row('', '空いている時間', '全体を貸し切り', yen(PRICE.whole))];
 
-    const add = el('button', 'btn', 'この日を希望に入れる');
+    // この日が入る欄。もう入っていればその欄、なければ空いている欄
+    const target = () => {
+      const rows = wishRows();
+      return rows.find((r) => dateOf(r).value === iso(picked)) || rows.find((r) => !dateOf(r).value) || rows[0];
+    };
+    const add = el('button', 'btn', narrow.matches ? `この日を第${wishRows().indexOf(target()) + 1}希望に入れる` : 'この日を希望に入れる');
     add.type = 'button';
     add.addEventListener('click', () => {
-      const rows = [...form.querySelectorAll('.wish')];
-      const row = rows.find((r) => r.querySelector('[type=date]').value === iso(picked)) || rows.find((r) => !r.querySelector('[type=date]').value) || rows[0];
-      row.querySelector('[type=date]').value = iso(picked);
+      const row = target();
+      dateOf(row).value = iso(picked);
       update();
-      row.scrollIntoView({ block: 'center' });
-      row.querySelector('select').focus({ preventScroll: true });
+      const go = async () => {
+        if (narrow.matches) await openStep('#reserve');
+        if (!narrow.matches || row !== wishRows()[0]) row.scrollIntoView({ block: 'center' });
+        row.querySelector('select').focus({ preventScroll: true });
+      };
+      if (!popup.open) return go();
+      afterClose = go;
+      popup.close();
     });
     detail.replaceChildren(title, big, rows('予約', times.length ? times : [row('', '予約はありません')]), rows(day.closed ? '料金' : '1時間の料金', prices), add);
   };
@@ -150,6 +223,15 @@
 
   // ---- 予約メッセージ。入力した内容は、どこにも送らず、このページの中で文章にするだけ
   const form = $('request');
+  const wishRows = () => [...form.querySelectorAll('.wish')];
+  const dateOf = (row) => row.querySelector('[type=date]');
+  // スマホの画面を切り替えて、切り替わるまで待つ
+  const openStep = (hash) =>
+    new Promise((done) => {
+      if (location.hash === hash) return done();
+      window.addEventListener('hashchange', () => done(), { once: true });
+      location.hash = hash;
+    });
   form.querySelectorAll('.wish').forEach((row) => {
     row.querySelector('[type=date]').min = iso(today);
     row.querySelectorAll('select').forEach((select) => {
@@ -222,28 +304,126 @@
     return lines.join('\n');
   };
 
+  // 足りないところと、直してほしいところ。field は枠を赤くする欄、text はそのそばに出す言葉
+  const mistakes = () => {
+    const f = form.elements;
+    const list = [];
+    wishes().forEach((w, i) => {
+      const [from, to] = w.row.querySelectorAll('select');
+      const day = w.row.querySelector('[type=date]');
+      const name = `第${i + 1}希望`;
+      if (i === 0 && w.x === null) return list.push({ name: `${name}の日と時間`, field: day, text: '日にちと時間を選んでください。', wish: w.row });
+      const text = problem(w);
+      if (!text) return;
+      const noTime = w.x >= today && (w.from === null || w.to === null);
+      const late = w.x >= today && !noTime && w.to <= w.from;
+      list.push({ name: noTime ? `${name}の時間` : name, field: noTime ? (w.from === null ? from : to) : late ? to : day, text, wish: w.row });
+    });
+    const people = Number(f.people.value);
+    const need = (name, field, text) => field.value.trim() || list.push({ name, field, text });
+    need('内容', f.purpose, 'どんなことをするか、書いてください。');
+    if (need('人数', f.people, '人数を数字で入れてください。') && f.people.value.trim()) {
+      if (people > LIMIT.whole) list.push({ name: '人数', field: f.people, text: `人数は${LIMIT.whole}名までです。` });
+      else if (people < 1 || !Number.isInteger(people)) list.push({ name: '人数', field: f.people, text: '人数を数字で入れてください。' });
+    }
+    need('お名前', f.person, 'お名前を入れてください。');
+    return list;
+  };
+
+  // 直してほしい欄に赤い枠と言葉を付け、上にまとめて書く。いちど「コピーする」を押したあとは、入力のたびに出し直す
+  let tried = false;
+  const showMistakes = () => {
+    form.querySelectorAll('.field-error').forEach((e) => e.remove());
+    form.querySelectorAll('[aria-invalid]').forEach((e) => ['aria-invalid', 'aria-describedby'].forEach((name) => e.removeAttribute(name)));
+    form.querySelectorAll('.wish-note').forEach((e) => e.classList.remove('is-error'));
+    const list = tried ? mistakes() : [];
+    list.forEach(({ field, text, wish }, i) => {
+      field.setAttribute('aria-invalid', 'true');
+      const note = wish ? wish.querySelector('.wish-note') : el('span', 'field-error');
+      note.id = wish ? `wish-note-${[...form.querySelectorAll('.wish')].indexOf(wish) + 1}` : `field-error-${i}`;
+      note.textContent = text;
+      if (wish) note.classList.add('is-error');
+      else field.after(note);
+      field.setAttribute('aria-describedby', note.id);
+    });
+    const box = $('request-errors');
+    box.hidden = !list.length;
+    box.replaceChildren(el('b', '', '入力を確認してください。'), list.map((m) => m.name).join('・'));
+    return list;
+  };
+
   const update = () => {
     wishes().forEach((w) => (w.row.querySelector('.wish-note').textContent = check(w)));
+    showMistakes();
     $('request-text').value = compose();
+
+    // スマホ：第2・第3希望は、足した人にだけ出す。つぎへのボタンには、料金のめやすを添える
+    wishRows().forEach((row) => dateOf(row).value && row.classList.add('is-on'));
+    const rest = wishRows().slice(1).filter((row) => !row.classList.contains('is-on'));
+    $('wish-more').hidden = !rest.length;
+    if (rest.length) $('wish-more').textContent = `＋ 第${wishRows().indexOf(rest[0]) + 1}希望を足す`;
+    const first = wishes()[0];
+    const yen = first.x !== null && !problem(first) ? estimate(first) : null;
+    $('request-next').textContent = `送る文章を見る${yen === null ? '' : `（めやす ${yen.toLocaleString('ja-JP')}円）`}`;
   };
+  $('wish-more').addEventListener('click', () => {
+    const row = wishRows().slice(1).find((r) => !r.classList.contains('is-on'));
+    row.classList.add('is-on');
+    update();
+    dateOf(row).focus();
+  });
+  wishRows().slice(1).forEach((row) => {
+    const off = el('button', 'wish-off sp-only', 'この希望をとる');
+    off.type = 'button';
+    off.addEventListener('click', () => {
+      row.querySelectorAll('input, select').forEach((field) => (field.value = ''));
+      row.classList.remove('is-on');
+      update();
+      $('wish-more').focus();
+    });
+    row.append(off);
+  });
   form.addEventListener('input', update);
   form.addEventListener('submit', (e) => e.preventDefault());
 
+  // 直すところがあれば、その欄まで動いて true を返す
+  const stopped = async () => {
+    tried = true;
+    update();
+    const [first] = showMistakes();
+    if (!first) return false;
+    if (narrow.matches) await openStep('#reserve');
+    first.field.focus({ preventScroll: true });
+    (first.wish || first.field.closest('label')).scrollIntoView({ block: 'center' });
+    return true;
+  };
+
+  // スマホ：「送る」の画面へ。文章の欄は、中身の高さに合わせる
+  const letter = $('request-text');
+  RENT.onShow = (step) => {
+    letter.style.height = '';
+    if (step !== '3') return;
+    if (mistakes().length) return void stopped();
+    letter.style.height = '0';
+    letter.style.height = `${letter.scrollHeight + 4}px`;
+  };
+  $('request-next').addEventListener('click', async () => {
+    if (!(await stopped())) openStep('#send');
+  });
+  document.querySelector('#rent-steps a[href="#send"]').addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (!(await stopped())) openStep('#send');
+  });
+  // コピーを忘れていても貼りつけられるように、Instagramを開くときにもコピーする
+  $('request-send').addEventListener('click', () => navigator.clipboard?.writeText(compose()).catch(() => {}));
+
   $('request-copy').addEventListener('click', async () => {
     const status = $('request-status');
-    const f = form.elements;
-    const stop = (text) => {
-      status.textContent = text;
+    if (await stopped()) {
+      status.textContent = '入力を確認してください。赤い枠の欄を直すと、コピーできます。';
       $('request-send').hidden = true;
-    };
-    const list = wishes();
-    if (list[0].x === null) return stop('第1希望の日を入れてください。');
-    const bad = list.findIndex(problem);
-    if (bad >= 0) return stop(`第${bad + 1}希望：${problem(list[bad])}`);
-    if (Number(f.people.value) > LIMIT.whole) return stop(`人数は${LIMIT.whole}名までです。`);
-    const empty = [['内容', f.purpose], ['人数', f.people], ['お名前', f.person]].filter(([, field]) => !field.value.trim());
-    if (empty.length) return stop(`${empty.map(([name]) => name).join('、')}を入れてください。`);
-    if (!form.reportValidity()) return;
+      return;
+    }
     try {
       await navigator.clipboard.writeText(compose());
       status.textContent = 'コピーしました。Instagramを開いて、メッセージに貼りつけて送ってください。';
@@ -257,4 +437,5 @@
   renderGrid();
   renderDetail();
   update();
+  if (narrow.matches) RENT.onShow(document.documentElement.dataset.step);
 })();

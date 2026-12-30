@@ -61,14 +61,22 @@
 
 </header>
 <main>
-<section class="phero carpet">
+<nav class="rent-steps sp-only" id="rent-steps" aria-label="予約の手順"><a href="#vacancy">1 日にち</a><a href="#reserve">2 内容</a><a href="#send">3 送る</a></nav>
+<section class="phero carpet" id="rent-top">
 <div class="fh wrap">
 <div class="fh-text"><h1>てわたしを借りる</h1><p class="page-lead"><span class="nb">24時間365日、</span><span class="nb">どなたでも予約できます。</span></p></div>
 <img class="fh-img" width="530" height="517" src="assets/images/person-key.webp" alt="どうぞ、と鍵をさしだす人">
 </div>
 <div class="board" aria-hidden="true"></div>
 </section>
-<section class="wrap gap-l"><div class="rent-intro">
+<section class="rent-sum sp-only" aria-label="料金と使えるもの">
+<img width="1920" height="1080" src="assets/images/photo-kitchen.jpg" alt="大きなキッチンの向こうに、本棚とじゅうたんの部屋が見える館内">
+<div class="wrap">
+<div class="rent-prices"><p>まるごと・50名まで<b>3,000円</b>1時間</p><p>開館中は奥だけ・16名<b>1,500円</b>1時間</p></div>
+<dl><div><dt>キッチン</dt><dd>1日 2,000円</dd></div><div><dt>使えるもの</dt><dd><span class="nb">ピアノ、プロジェクター、</span><span class="nb">机8台、椅子50脚</span></dd></div></dl>
+</div>
+</section>
+<section class="wrap gap-l" id="more"><div class="rent-intro">
 <div><p class="rent-lead"><span class="nb">集まりや教室に、</span><span class="nb">図書館を借りられます。</span></p>
 <p class="mt-24">ワークショップ、ヨガ、会議、撮影会、歓送迎会、パーティーなどに使えます。ひとりで作業をするために借りることもできます。</p>
 <div class="btn-row"><a class="btn" href="guide-rental.html">はじめての方へ</a><a class="btn" href="#vacancy">空いている日を見る</a><a class="btn" href="#fee">料金を見る</a></div></div>
@@ -100,16 +108,18 @@
 </div>
 <p class="fee-add"><b>キッチンを使うとき</b><span>どちらの借り方でも、別に1日2,000円かかります。</span></p>
 </section>
+<section class="wrap rent-talk sp-only"><p>日程が決まっていなくても、<span class="nb">相談できます。</span></p><a class="btn" href="https://ig.me/m/kitanarashino.tewatashi.lib" target="_blank" rel="noopener"><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagramで相談する</a></section>
 <section class="wrap gap-l gap-end" id="vacancy">
 <h2 class="heading">空いている日</h2>
 <p class="cal-what"><b><span class="nb">場所が予約されている時間の</span><span class="nb">カレンダーです。</span></b><span class="nb">準備と片づけの時間も入っています。</span><span class="nb">イベントの時間は、</span><a class="nb" href="calendar.html#events">これからのイベント</a><span class="nb">を見てください。</span></p>
+<p class="rent-back sp-only"><a href="#rent-top">料金と使えるものにもどる</a></p>
 <div class="round"><p class="round-now m-0" id="round-now"></p><p class="m-0" id="round-next"></p></div>
 <div class="vac">
 <div>
 <div class="vac-head"><p class="vac-month m-0" id="vacancy-month" aria-live="polite"></p><div class="vac-move"><button class="btn-icon" type="button" id="vacancy-prev" aria-label="前の月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M10 1L2 9L10 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button><button class="btn-icon" type="button" id="vacancy-next" aria-label="つぎの月"><svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path d="M2 1L10 9L2 17" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button></div></div>
 <div class="vac-grid" id="vacancy-grid"></div>
 <ul class="vac-key"><li><i class="vac-busy"></i>予約あり</li><li><i class="vac-hold"></i>仮予約・時間は確認中</li><li><i class="vac-free"></i>空いている日</li><li><i class="vac-lib"></i>図書館の日</li></ul>
-<p class="vac-help">本が立っている時間は、予約が入っています。1冊が1時間です。棚の左はしが朝8時、右はしが夜10時です。（レンタルは365日24時間可能です。）</p>
+<p class="vac-help"><span class="sp-only vac-tap">日にちを押すと、その日の予約と料金が出ます。</span>本が立っている時間は、予約が入っています。1冊が1時間です。棚の左はしが朝8時、右はしが夜10時です。（レンタルは365日24時間可能です。）</p>
 </div>
 <div class="vac-side">
 <div class="vac-detail" id="vacancy-detail" aria-live="polite"></div>
@@ -121,17 +131,22 @@
 <p class="rent-ask-lead">欄をうめると、送る文章ができます。コピーして、Instagramのメッセージで送ってください。<span class="nb">お返事が届いたら、予約が決まります。</span></p>
 <form id="request" class="request">
 <div class="request-card">
-<fieldset class="wish"><legend>第1希望</legend><div class="wish-row"><input type="date" aria-label="第1希望の日"><span><select aria-label="第1希望の始まり"></select> 〜 <select aria-label="第1希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
+<p class="request-errors" id="request-errors" hidden></p>
+<fieldset class="wish"><legend>第1希望<i class="must">必須</i></legend><div class="wish-row"><input type="date" aria-label="第1希望の日"><span><select aria-label="第1希望の始まり"></select> 〜 <select aria-label="第1希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
 <fieldset class="wish"><legend>第2希望（あれば）</legend><div class="wish-row"><input type="date" aria-label="第2希望の日"><span><select aria-label="第2希望の始まり"></select> 〜 <select aria-label="第2希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
 <fieldset class="wish"><legend>第3希望（あれば）</legend><div class="wish-row"><input type="date" aria-label="第3希望の日"><span><select aria-label="第3希望の始まり"></select> 〜 <select aria-label="第3希望の終わり"></select></span></div><p class="wish-note" aria-live="polite"></p></fieldset>
-<label>どんなことをしますか<input type="text" name="purpose" required placeholder="例：親子でお菓子づくり"></label>
-<div class="request-two"><label>人数<input type="number" name="people" min="1" max="50" required inputmode="numeric"></label><label>キッチン（1日2,000円）<select name="kitchen"><option>使わない</option><option>使う</option></select></label></div>
-<div class="request-two"><label>お名前<input type="text" name="person" required autocomplete="name"></label><label>連絡先（電話など）<input type="text" name="contact"></label></div>
+<button type="button" class="wish-more sp-only" id="wish-more">＋ 第2希望を足す</button>
+<label>どんなことをしますか<i class="must">必須</i><input type="text" name="purpose" required placeholder="例：親子でお菓子づくり"></label>
+<div class="request-two"><label>人数<i class="must">必須</i><input type="number" name="people" min="1" max="50" required inputmode="numeric"></label><label>キッチン（1日2,000円）<select name="kitchen"><option>使わない</option><option>使う</option></select></label></div>
+<div class="request-two"><label>お名前<i class="must">必須</i><input type="text" name="person" required autocomplete="name"></label><label>連絡先（<span class="pc-only">電話など</span><span class="sp-only">あれば</span>）<input type="text" name="contact"></label></div>
 </div>
-<div class="request-side">
+<p class="rent-next sp-only"><button class="btn" type="button" id="request-next">送る文章を見る</button></p>
+<div class="request-side" id="send">
+<h2 class="send-title sp-only">この文章を、Instagramで送ります</h2>
 <div class="request-letter"><label>送る文章<textarea id="request-text" rows="9" readonly></textarea></label>
 <div class="btn-row"><button class="btn" type="button" id="request-copy">文章をコピーする</button><a class="btn" id="request-send" href="https://ig.me/m/kitanarashino.tewatashi.lib" target="_blank" rel="noopener" hidden><svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>Instagramを開いて送る</a></div>
 <p class="m-0" id="request-status" role="status"></p>
+<p class="send-note sp-only">お返事が届いたら、予約が決まります。</p>
 </div>
 <img width="216" height="622" loading="lazy" src="assets/images/person-message.webp" alt="スマホでメッセージを打つ人">
 </div>
@@ -143,6 +158,11 @@
 </form>
 </div><div class="board" aria-hidden="true"></div></section>
 
+<dialog id="day-sheet" class="day-sheet" aria-label="この日の空き状況">
+<div class="vac-detail" id="day-detail"></div>
+<button class="btn-icon btn-close" type="button" id="day-close">とじる</button>
+</dialog>
+<nav class="rent-bar" id="rent-bar" aria-label="予約への近道"><a class="btn" href="#more">くわしく見る</a><a class="btn is-main" href="#vacancy">空き・予約を見る</a></nav>
 </main>
 <footer class="carpet footer">
 <div class="wrap footer-top">
