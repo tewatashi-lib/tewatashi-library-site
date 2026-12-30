@@ -194,10 +194,11 @@
       if (!here.width) return '';
       const block = blockOf(mark);
       const next = nextChar(mark, block);
-      if (!next) return getComputedStyle(block).textAlign === 'center' ? 'is-gone' : 'is-end';
+      const hide = getComputedStyle(block).textAlign === 'center' ? 'is-gone' : 'is-end';
+      if (!next) return hide;
       const vertical = getComputedStyle(block).writingMode.startsWith('vertical');
       const sameLine = vertical ? next.left < here.right && next.right > here.left : next.top < here.bottom && next.bottom > here.top;
-      return sameLine ? '' : 'is-end';
+      return sameLine ? '' : hide;
     });
     marks.forEach((mark, i) => {
       if (!found[i]) return;
