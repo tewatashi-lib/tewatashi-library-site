@@ -27,7 +27,7 @@ const showNext = () => {
   const set = (name, text) => document.querySelectorAll(`[data-next="${name}"]`).forEach((el) => (el.textContent = text));
   // いつもなら開いている曜日のお休みは、はっきり伝える
   const offToday = !isOpen(today) && data.weekly.includes(new Date(today).getUTCDay());
-  set('label', x > today ? `${offToday ? '今日はお休みです。' : ''}つぎに開くのは` : minute < opens ? '今日は開館日です' : 'いま、開いています');
+  set('label', x > today ? `${offToday ? '今日はお休みです。' : ''}図書館のつぎの開館日` : minute < opens ? '今日は図書館の開館日です' : '図書館は、いま開いています');
   set('open', `${day.getUTCMonth() + 1}月${day.getUTCDate()}日（${'日月火水木金土'[day.getUTCDay()]}）`);
   set('hours', `${clock(opens)}〜${clock(closes)}`);
 };
