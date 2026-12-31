@@ -32,7 +32,9 @@ jobs:
       - name: ニュース
         id: cms
         continue-on-error: true
-        run: python tools/update_cms.py
+        run: |
+          pip install pillow==11.3.0
+          python tools/update_cms.py
       - name: 変わっていたら保存する
         id: save
         run: |

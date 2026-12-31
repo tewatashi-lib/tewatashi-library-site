@@ -59,11 +59,11 @@ async function find(token, { uid, day }) {
  * 返すもの：conflicts は、見ていた内容とちがう予定。live は、ほかの日のいまの内容。write() で書く
  */
 export async function prepare(target, others) {
-  if (!target.uid) throw new Error('この予定は、まだカレンダーとつながっていません。一覧の「いますぐ更新」を押して、開き直してください。')
+  if (!target.uid) throw new Error('この予定は、まだカレンダーとつながっていません。一覧の「カレンダーを読みこむ」を押して、開き直してください。')
   const token = await allow() // 押した直後に開かないと、ブラウザが確認画面を止める
   const [mine, ...rest] = await Promise.all([target, ...others.filter((o) => o.uid)].map(async (e) => ({ ...e, now: await find(token, e) })))
-  if (!mine.now) throw new Error(`カレンダーに、${mine.date}のこの予定が見つかりません。日にちが変わったか、消されています。一覧の「いますぐ更新」を押して、確かめてください。`)
-  if (!mine.now.public) throw new Error('この予定は、カレンダーで「公開：する」ではなくなっています。一覧の「いますぐ更新」を押して、確かめてください。')
+  if (!mine.now) throw new Error(`カレンダーに、${mine.date}のこの予定が見つかりません。日にちが変わったか、消されています。一覧の「カレンダーを読みこむ」を押して、確かめてください。`)
+  if (!mine.now.public) throw new Error('この予定は、カレンダーで「公開：する」ではなくなっています。一覧の「カレンダーを読みこむ」を押して、確かめてください。')
   // ほかの日は、紹介文だけを同じにする。「空き」とお知らせは、いまのまま。紹介が空のときは、ほかの日の文章を消さない
   const jobs = [mine, ...rest.filter((o) => o.now?.public).map((o) => {
     const { status, today, body } = o.now

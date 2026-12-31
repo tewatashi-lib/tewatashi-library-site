@@ -24,7 +24,8 @@ service cloud.firestore {
         && d.text is string && d.text.size() <= 80
         && d.url is string && d.url.size() <= 2000 && (d.url == '' || d.url.matches('^https://[^\\s<>"]+$'))
         && d.cover is string && d.cover.matches('^([A-Za-z0-9]{20}|person:[a-z0-9-]{1,40}:(red|blue|yellow))?$') // 写真の番号か、person:絵の名前:色
-        && d.coverX is int && d.coverX >= 0 && d.coverX <= 100 && d.coverY is int && d.coverY >= 0 && d.coverY <= 100;
+        && d.coverX is int && d.coverX >= 0 && d.coverX <= 100 && d.coverY is int && d.coverY >= 0 && d.coverY <= 100
+        && d.get('coverZoom', 100) is int && d.get('coverZoom', 100) >= 100 && d.get('coverZoom', 100) <= 300;
     }
     // イベントの紹介。日にち・時間・名前はGoogleカレンダーのもの。names と base は、どの予定の紹介かを探すためのしるし
     function validEvent(d) {
@@ -38,7 +39,7 @@ service cloud.firestore {
     function validDraft(id, d) {
       return validCommon(id, d)
         && (d.kind == 'news'
-          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'mode', 'url', 'cover', 'coverX', 'coverY', 'bodyJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
+          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'mode', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
             && validNews(d) && d.mode in ['link', 'article']
           : d.kind == 'event'
             && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
@@ -52,6 +53,7 @@ service cloud.firestore {
         && (d.kind == 'news'
           ? d.date == draft.date && d.text == draft.text
             && d.cover == draft.cover && d.coverX == draft.coverX && d.coverY == draft.coverY
+            && d.get('coverZoom', 100) == draft.get('coverZoom', 100)
             && d.url == (draft.mode == 'link' ? draft.url : '')
             && d.bodyJson == (draft.mode == 'article' ? draft.bodyJson : '')
           : d.names == draft.names && d.base == draft.base && d.tone == draft.tone && d.person == draft.person
@@ -60,7 +62,7 @@ service cloud.firestore {
     function validLive(id, d) {
       return validCommon(id, d)
         && (d.kind == 'news'
-          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'bodyJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
+          ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
             && validNews(d) && (d.url != '' || d.bodyJson != '')
           : d.kind == 'event'
             && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
@@ -68,6 +70,15 @@ service cloud.firestore {
         && d.publishedAt == request.time
         && d.showAt is timestamp && d.showAt >= request.time // 先の日時なら、予約。その時まで、だれも読めない
         && copyOfDraft(d, getAfter(draftPath(id)).data);
+    }
+
+    function validPreview(d) {
+      return d.keys().hasOnly(['kind', 'post', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'updatedAt'])
+        && d.kind == 'news' && d.updatedAt == request.time
+        && d.post is string && existsAfter(draftPath(d.post))
+        && validNews(d)
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 60
+        && d.bodyJson is string && d.bodyJson.size() <= 100000;
     }
 
     match /editors/{email} {
@@ -86,6 +97,13 @@ service cloud.firestore {
     match /published/{id} {
       allow read: if resource.data.showAt <= request.time || isEditor();
       allow create, update: if isEditor() && validLive(id, request.resource.data);
+      allow delete: if isEditor();
+    }
+    // 公開前の確認用の写し。32文字の番号（リンク）を知っている人だけが、1件ずつ読める。番号の一覧は、編集者だけ
+    match /previews/{token} {
+      allow get: if true;
+      allow list: if isEditor();
+      allow create, update: if isEditor() && token.matches('^[A-Za-z0-9_-]{32}$') && validPreview(request.resource.data);
       allow delete: if isEditor();
     }
     // 公開をやめたしるし。番号と時刻だけ。サイトが、書き出しを待たずに消すために読む

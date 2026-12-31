@@ -315,6 +315,7 @@ ${hallOf(x)}${postBody(x, n)}`);
     if (e.target === sheet) sheet.close();
   }, { signal });
   sheet.addEventListener('close', () => {
+    sheet.querySelectorAll('iframe').forEach((e) => e.remove()); // 窓を閉じたら、動画も止める
     if (history.state?.sheet) history.back();
     else if (location.hash.startsWith('#event-')) history.replaceState(null, '', location.pathname + location.search);
   }, { signal });

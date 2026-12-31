@@ -12,12 +12,12 @@ export const OUT = join(work, 'site'), DATA = join(OUT, 'js/cms-data.js')
 const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
 const PUBLIC = /^(?:[a-z]+\.html|(?:css|js|assets|admin|news)\/.+)$/
 
-// 本物は1時間ごと。ここでは「いますぐ更新」のときに書き出す（試験では、サイトを開くたびに）
+// 本物は1時間ごと。ここでは「カレンダーを読みこむ」のときに書き出す（試験では、サイトを開くたびに）
 const run = (host) => promisify(execFile)('python3', [join(site, 'tools/update_cms.py'), '--root', OUT], { env: { ...process.env, FIRESTORE_EMULATOR_HOST: host } })
 let last = Promise.resolve() // 同時に動くと、同じファイルを取り合う
 export const exportNews = (host = store) => { last = last.catch(() => {}).then(() => run(host)); return last }
 
-// 「いますぐ更新」の相手。GitHubのかわりに、手元で本物のGoogleカレンダーを読む（サイトのファイルは変えない）
+// 「カレンダーを読みこむ」の相手。GitHubのかわりに、手元で本物のGoogleカレンダーを読む（サイトのファイルは変えない）
 const CALENDAR = join(OUT, 'js/calendar-data.js')
 export const readCalendar = () => {
   mkdirSync(dirname(CALENDAR), { recursive: true })
@@ -58,7 +58,7 @@ export async function addEditor(email) {
   const r = await fetch(url, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: '{"fields":{"role":{"stringValue":"editor"}}}' })
   if (!r.ok) throw new Error(`編集者を登録できませんでした: ${r.status}`)
 }
-// files は、試験のときに中身を差しかえるファイル。update は「いますぐ更新」でする仕事
+// files は、試験のときに中身を差しかえるファイル。update は「カレンダーを読みこむ」でする仕事
 export function serve(port = test ? 5191 : 5190, files = {}, update = () => Promise.all([readCalendar(), exportNews()])) {
   mkdirSync(work, { recursive: true })
   const server = createServer(async (req, res) => {

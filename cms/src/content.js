@@ -7,7 +7,10 @@ export const PHOTOS_MAX = 20
 // 記事の表紙は、写真の番号か、イラスト（person:絵の名前:色）
 const PERSON = /^person:([a-z0-9-]{1,40}):(red|blue|yellow)$/
 export const personOf = (cover) => { const m = PERSON.exec(cover || ''); return m && { person: m[1], tone: m[2] } }
-const coverOf = (d) => (d.cover ? personOf(d.cover) || { src: photoFile(d.cover), x: d.coverX, y: d.coverY } : null)
+const coverOf = (d) => (d.cover ? personOf(d.cover) || { src: photoFile(d.cover), x: d.coverX, y: d.coverY, ...(zoomOf(d.coverZoom) > 100 && { zoom: zoomOf(d.coverZoom) }) } : null)
+// 表紙の写真を大きくする割合（%）。100は、そのままの大きさ
+export const ZOOM_MAX = 300
+export const zoomOf = (n) => (Number.isFinite(n) ? Math.round(Math.min(ZOOM_MAX, Math.max(100, n))) : 100)
 const URL_FORM = /^https:\/\/[A-Za-z0-9.-]+(:\d+)?([/?#][^\s\\<>"]*)?$/
 
 // https:// のアドレスだけを通す。日本語の入ったアドレスは、どのブラウザでも開ける形に直す
@@ -16,6 +19,15 @@ export function safeUrl(value) {
     const url = new URL(String(value).trim()).href
     return url.length <= MAX.url && URL_FORM.test(url) ? url : ''
   } catch { return '' }
+}
+
+// YouTubeの動画の番号。動画のアドレスでなければ空
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
+export function youtubeId(value) {
+  if (!safeUrl(value)) return ''
+  const url = new URL(safeUrl(value)), host = url.hostname.replace(/^(www|m|music)\./, ''), path = url.pathname.split('/')
+  const id = host === 'youtu.be' ? path[1] : ['youtube.com', 'youtube-nocookie.com'].includes(host) ? (path[1] === 'watch' ? url.searchParams.get('v') : ['shorts', 'live', 'embed'].includes(path[1]) ? path[2] : '') : ''
+  return VIDEO_ID.test(id || '') ? id : ''
 }
 
 // ---- 本文。エディタから受け取ったものを、使える種類と項目だけにする
@@ -30,9 +42,9 @@ function cleanInline(items) {
   })
 }
 const cellOf = (cell) => cleanInline(Array.isArray(cell) || typeof cell === 'string' ? cell : cell?.content)
-const TYPES = ['paragraph', 'heading', 'bulletListItem', 'table', 'notice', 'photo', 'card']
+const TYPES = ['paragraph', 'heading', 'bulletListItem', 'numberedListItem', 'table', 'notice', 'quote', 'photo', 'card', 'video', 'divider']
 const size = (n) => (Number.isInteger(n) && n > 0 && n < 10000 ? n : 0)
-const line = (s, limit) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, limit)
+const line = (s, limit) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trim()
 
 export function cleanBlocks(input) {
   const out = []
@@ -47,7 +59,11 @@ export function cleanBlocks(input) {
         if (PHOTO_ID.test(image)) out.push({ type: 'photo', props: { image, caption: line(caption, 200), w: size(w), h: size(h) } })
       } else if (item.type === 'card') {
         const url = safeUrl(item.props?.url)
-        if (url) out.push({ type: 'card', props: { url, title: line(item.props.title, 200) } })
+        if (url) out.push({ type: 'card', props: { url, title: line(item.props.title, 200), text: line(item.props.text, 200), image: safeUrl(item.props.image) } })
+      } else if (item.type === 'video') {
+        if (VIDEO_ID.test(item.props?.video)) out.push({ type: 'video', props: { video: item.props.video } })
+      } else if (item.type === 'divider') {
+        out.push({ type: 'divider' })
       } else {
         out.push({ type: item.type, ...(item.type === 'heading' ? { props: { level: item.props?.level === 2 ? 2 : 3 } } : {}), content: cleanInline(item.content) })
       }
@@ -83,6 +99,7 @@ export const photoFile = (id) => `assets/news/${id}.jpg`
 export const photosOf = (d) => [...new Set([...(PHOTO_ID.test(d.cover) ? [d.cover] : []), ...[...parseBody(d.bodyJson), ...Object.values(JSON.parse(d.daysJson || '{}')).flatMap((v) => cleanBlocks(v.blocks))].filter((b) => b.type === 'photo').map((b) => b.props.image)])]
 const oneLine = (items) => plain(items).replace(/\n/g, ' ').trim()
 
+const LISTS = { bulletListItem: 'list', numberedListItem: 'steps' }
 export function siteBlocks(blocks) {
   const out = []
   let last = ''
@@ -97,18 +114,31 @@ export function siteBlocks(blocks) {
       const { image, caption, w, h } = block.props
       out.push({ type: 'image', src: photoFile(image), alt: caption, caption, ...(w && h ? { w, h } : {}) })
     } else if (block.type === 'card') {
-      out.push({ type: 'card', url: block.props.url, title: block.props.title || new URL(block.props.url).hostname })
+      out.push({ type: 'card', url: block.props.url, title: block.props.title || new URL(block.props.url).hostname, ...(block.props.text && { text: block.props.text }), ...(block.props.image && { image: block.props.image }) })
+    } else if (block.type === 'video') {
+      out.push({ type: 'video', id: block.props.video })
+    } else if (block.type === 'divider') {
+      out.push({ type: 'line' })
     } else {
       const text = markup(block.content)
       if (!text) { last = block.type; return }
-      if (block.type === 'bulletListItem') {
-        if (last === 'bulletListItem' && out.at(-1)?.type === 'list') out.at(-1).items.push(text)
-        else out.push({ type: 'list', items: [text] })
-      } else out.push({ type: block.type === 'notice' ? 'note' : 'text', text })
+      const list = LISTS[block.type]
+      if (list && last === block.type && out.at(-1)?.type === list) out.at(-1).items.push(text)
+      else if (list) out.push({ type: list, items: [text] })
+      else out.push({ type: { notice: 'note', quote: 'quote' }[block.type] || 'text', text })
     }
     last = block.type
   })
   return out
+}
+
+// 一覧と、リンクを送ったときに出す、はじめの文章（tools/update_cms.py の lead_of と同じ）
+const JOINER = /\u2060/g
+export const leadOf = (blocks, limit = 80) => {
+  const text = blocks.filter((b) => b.type === 'text' || b.type === 'note').map((b) => b.text).join(' ')
+    .replace(/\[([^\]]+)\]\(https:\/\/[^)\s]+\)/g, '$1').replaceAll('**', '').replace(JOINER, '').replaceAll('\n', ' ')
+  const letters = [...text]
+  return letters.length <= limit ? text : `${letters.slice(0, limit).join('').trimEnd()}…`
 }
 
 // ---- 保存する形にする。publish のときは、サイトに出せる中身がそろっているかも確かめる
@@ -129,7 +159,7 @@ export function draftOf(form, blocks, publish) {
     if (mode === 'link' && !url) throw new Error('記事のアドレスを入れてください。')
     if (mode === 'article' && !siteBlocks(body).length) throw new Error('本文を書いてください。')
   }
-  const draft = { kind: 'news', date: form.date, title, text, mode, url, cover: PHOTO_ID.test(form.cover) || PERSON.test(form.cover) ? form.cover : '', coverX: percent(form.coverX), coverY: percent(form.coverY), bodyJson }
+  const draft = { kind: 'news', date: form.date, title, text, mode, url, cover: PHOTO_ID.test(form.cover) || PERSON.test(form.cover) ? form.cover : '', coverX: percent(form.coverX), coverY: percent(form.coverY), ...(PHOTO_ID.test(form.cover) && zoomOf(form.coverZoom) > 100 && { coverZoom: zoomOf(form.coverZoom) }), bodyJson }
   if (photosOf(draft).length > PHOTOS_MAX) throw new Error(`写真は、1つの記事に${PHOTOS_MAX}枚までです。`)
   return draft
 }
@@ -206,8 +236,12 @@ export function editorBlocks(site) {
     if (b.type === 'h') return [{ type: 'heading', props: { level: b.big ? 2 : 3 }, content: inlineOf(b.text) }]
     if (b.type === 'note') return [{ type: 'notice', content: inlineOf(b.text) }]
     if (b.type === 'list') return b.items.map((t) => ({ type: 'bulletListItem', content: inlineOf(t) }))
+    if (b.type === 'steps') return b.items.map((t) => ({ type: 'numberedListItem', content: inlineOf(t) }))
+    if (b.type === 'quote') return [{ type: 'quote', content: inlineOf(b.text) }]
+    if (b.type === 'line') return [{ type: 'divider' }]
+    if (b.type === 'video') return [{ type: 'video', props: { video: b.id } }]
     if (b.type === 'image') return [{ type: 'photo', props: { image: /^assets\/news\/(\w{20})\.jpg$/.exec(b.src)?.[1], caption: b.caption, w: b.w, h: b.h } }]
-    if (b.type === 'card') return [{ type: 'card', props: { url: b.url, title: b.title } }]
+    if (b.type === 'card') return [{ type: 'card', props: { url: b.url, title: b.title, text: b.text, image: b.image } }]
     if (b.type === 'facts') return [{ type: 'table', content: { type: 'tableContent', rows: b.items.map(([k, v]) => ({ cells: [inlineOf(k), inlineOf(v)] })) } }]
     return []
   }))

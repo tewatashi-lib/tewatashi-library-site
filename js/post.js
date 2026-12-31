@@ -20,12 +20,18 @@ window.TEWATASHI_POST = (() => {
     text: (b) => `<p>${rich(b.text)}</p>`,
     h: (b) => `<h3${b.big ? ' class="post-big"' : ''}>${esc(b.text)}</h3>`,
     list: (b) => `<ul>${b.items.map((t) => `<li>${rich(t)}</li>`).join('')}</ul>`,
+    steps: (b) => `<ol>${b.items.map((t) => `<li>${rich(t)}</li>`).join('')}</ol>`,
+    quote: (b) => `<blockquote>${rich(b.text)}</blockquote>`,
+    line: () => '<hr>',
+    video: (b) => `<div class="post-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(b.id)}" title="YouTubeの動画" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`,
     facts: (b) => `<dl>${b.items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${rich(v)}</dd></div>`).join('')}</dl>`,
     note: (b) => `<p class="post-note">${rich(b.text)}</p>`,
     image: (b) =>
       `<figure><img src="${esc(b.src)}" alt="${esc(b.alt || '')}"${b.w ? ` width="${b.w}" height="${b.h}"` : ''}>${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`,
-    card: (b) => `<a class="post-card" href="${esc(b.url)}" target="_blank" rel="noopener"><b>${esc(b.title)}</b><small>${esc(new URL(b.url).hostname)}</small></a>`,
+    card: (b) => `<a class="post-card" href="${esc(b.url)}" target="_blank" rel="noopener"><b>${esc(b.title)}</b>${b.text ? `<span>${esc(b.text)}</span>` : ''}<small>${esc(new URL(b.url).hostname)}</small>${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</a>`,
   };
+  // リンクカードの写真は、相手のサイトのもの。なくなっていたら、文字だけのカードにする
+  window.document?.addEventListener('error', (e) => { if (e.target.matches?.('.post-card > img')) e.target.remove(); }, true);
   const blocksHtml = (blocks) => blocks.map((b) => BLOCK[b.type]?.(b) || '').join('');
 
   // ---- 最近のてわたし：縦書きの目次。年月は漢数字にする
@@ -48,10 +54,14 @@ window.TEWATASHI_POST = (() => {
     return `${y}年${m}月${d ? `${d}日` : ''}`;
   };
   // 表紙は、写真か、切り絵のイラスト
+  const at = (image) => `object-position:${Number(image.x)}% ${Number(image.y)}%`;
+  // 大きくして見せる写真は、枠の中で広げる
+  const zoomed = (image) => `<img src="${esc(image.src)}" alt="" style="${at(image)};transform:scale(${Number(image.zoom) / 100});transform-origin:${Number(image.x)}% ${Number(image.y)}%">`;
   const thumb = (image) => {
     if (!image) return '';
     if (image.person) return `<span class="arts-person tone-${esc(image.tone)}"><img class="person" src="assets/images/person-${esc(image.person)}.webp" alt="" loading="lazy"></span>`;
-    return `<img src="${esc(image.src)}" alt="" loading="lazy" style="object-position:${Number(image.x)}% ${Number(image.y)}%">`;
+    if (image.zoom) return `<span class="arts-zoom">${zoomed(image)}</span>`;
+    return `<img src="${esc(image.src)}" alt="" loading="lazy" style="${at(image)}">`;
   };
   const articleRow = (n) => `
 <li><a ${linkOf(n)}>${thumb(n.image)}<span class="arts-text"><time>${day(n.date)}</time><b>${esc(n.title)}</b><span>${esc(n.lead || n.text || '')}</span></span></a></li>`;
@@ -60,7 +70,8 @@ window.TEWATASHI_POST = (() => {
   const coverHtml = (image) => {
     if (!image) return '';
     if (image.person) return `<div class="art-cover is-person tone-${esc(image.tone)}"><img class="person" src="assets/images/person-${esc(image.person)}.webp" alt=""></div>`;
-    return `<img class="art-cover" src="${esc(image.src)}" alt="" style="object-position:${Number(image.x)}% ${Number(image.y)}%">`;
+    if (image.zoom) return `<div class="art-cover is-zoom">${zoomed(image)}</div>`;
+    return `<img class="art-cover" src="${esc(image.src)}" alt="" style="${at(image)}">`;
   };
   const articleHtml = (n) => `
 <p class="art-back"><a href="news.html">最近のてわたし</a></p>
@@ -126,6 +137,9 @@ ${coverHtml(n.image)}
     note: (b) => bare(b.text),
     h: (b) => `■${flat(b.text)}`,
     list: (b) => b.items.map((t) => `・${flat(t)}`).join('\n'),
+    steps: (b) => b.items.map((t, i) => `${i + 1}. ${flat(t)}`).join('\n'),
+    quote: (b) => bare(b.text),
+    video: (b) => `動画：https://www.youtube.com/watch?v=${b.id}`,
     facts: (b) => b.items.map(([k, v]) => [flat(k), flat(v)].filter(Boolean).join('：')).join('\n'),
     card: (b) => `${b.title.replace(/[：:]/g, ' ')}：${b.url}`,
   };

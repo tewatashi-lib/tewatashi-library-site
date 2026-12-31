@@ -1,5 +1,5 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
-import { collection, doc, getDocFromServer, limit, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore'
 import { auth, db } from './firebase'
 import { draftOf, newsId, photosOf, publishedOf } from './content'
 
@@ -65,11 +65,29 @@ const currentUid = () => {
 // data は content.js の draftOf / eventDraftOf で作ったもの。id は、はじめて保存するときの番号（なければ自動）
 // action は save（下書き保存）、publish（公開）、unpublish（公開をやめる）。1回の処理で、下書きと公開用をそろえて書く
 // showAt は、公開を予約する日時（ミリ秒）。0なら、すぐに公開する
+// ---- 公開前の確認用のリンク。下書きは編集者しか読めないので、写しを previews に置く。名前は、推測できない32文字
+// 写しは、下書きを保存するたびに新しくする。止めると、写しごと消える
+const sharesOf = (id) => query(collection(db, 'previews'), where('post', '==', id))
+function shareOf(data, post) {
+  const { kind, date, title, text, url, cover, coverX, coverY, coverZoom, bodyJson } = publishedOf(data)
+  return { kind, post, date, title, text, url, cover, coverX, coverY, ...(coverZoom && { coverZoom }), bodyJson, updatedAt: serverTimestamp() }
+}
+export const watchShare = (id, next) => onSnapshot(sharesOf(id), (s) => next(s.docs[0]?.id || ''), () => next(''))
+export async function startShare(item) {
+  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_')
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'previews', token), shareOf(item, item.id))
+  photosOf(item).forEach((photo) => batch.update(doc(db, 'images', photo), { open: true })) // 写真も、番号を知っている人は読めるようになる
+  await batch.commit()
+}
+export const stopShare = (token) => deleteDoc(doc(db, 'previews', token))
+
 export async function saveItem(data, original, action, id, showAt = 0) {
   if (action === 'publish' && showAt && showAt < Date.now() + 60e3) throw new Error('公開する日時は、いまより後にしてください。')
   const uid = currentUid()
   const draftRef = original || id ? doc(db, 'drafts', original?.id || id) : doc(collection(db, 'drafts'))
   const liveRef = doc(db, 'published', draftRef.id)
+  const shares = data.kind === 'news' && original ? (await getDocsFromServer(sharesOf(original.id))).docs.map((d) => d.ref) : []
   const revision = await runTransaction(db, async (tx) => {
     const snapshot = await tx.get(draftRef)
     if (original ? !snapshot.exists() || snapshot.data().revision !== original.revision : snapshot.exists()) throw new Error(STALE)
@@ -77,7 +95,8 @@ export async function saveItem(data, original, action, id, showAt = 0) {
     const createdAt = original ? snapshot.data().createdAt : serverTimestamp()
     tx.set(draftRef, { ...data, revision: next, createdAt, updatedAt: serverTimestamp(), updatedBy: uid })
     if (action === 'publish') tx.set(liveRef, { ...publishedOf(data), revision: next, createdAt, publishedAt: serverTimestamp(), showAt: showAt ? Timestamp.fromMillis(showAt) : serverTimestamp() })
-    if (action === 'publish') photosOf(data).forEach((photo) => tx.update(doc(db, 'images', photo), { open: true }))
+    shares.forEach((ref) => tx.set(ref, shareOf(data, draftRef.id)))
+    if (action === 'publish' || shares.length) photosOf(data).forEach((photo) => tx.update(doc(db, 'images', photo), { open: true }))
     if (action === 'unpublish') tx.delete(liveRef)
     // サイトに、いますぐ見えなくなったことを知らせる。予約に変えたときも、その日時までは見えない
     if (action === 'unpublish' || (action === 'publish' && showAt)) tx.set(doc(db, 'gone', draftRef.id), { at: serverTimestamp() })
@@ -105,11 +124,13 @@ export async function importNews(list) {
 }
 export async function deleteItem(original) {
   const draftRef = doc(db, 'drafts', original.id)
+  const shares = (await getDocsFromServer(sharesOf(original.id))).docs.map((d) => d.ref)
   await runTransaction(db, async (tx) => {
     const [draft, live] = [await tx.get(draftRef), await tx.get(doc(db, 'published', original.id))]
     if (!draft.exists()) return
     if (draft.data().revision !== original.revision) throw new Error(STALE)
     if (live.exists()) throw new Error('公開中のものは消せません。先に公開をやめてください。')
+    shares.forEach((ref) => tx.delete(ref))
     tx.delete(draftRef)
   })
 }

@@ -1,13 +1,6 @@
-import { siteItem } from './content.js'
+import { leadOf, siteItem } from './content.js'
 
 // ---- 書き出しずみの内容に重ねる（tools/update_cms.py と同じ並び順）
-const JOINER = /\u2060/g
-export const leadOf = (blocks, limit = 80) => {
-  const text = blocks.filter((b) => b.type === 'text' || b.type === 'note').map((b) => b.text).join(' ')
-    .replace(/\[([^\]]+)\]\(https:\/\/[^)\s]+\)/g, '$1').replaceAll('**', '').replace(JOINER, '').replaceAll('\n', ' ')
-  const letters = [...text]
-  return letters.length <= limit ? text : `${letters.slice(0, limit).join('').trimEnd()}…`
-}
 const known = (name) => (__PEOPLE__.includes(name) ? name : '')
 function itemOf(d) {
   try {

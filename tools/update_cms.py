@@ -3,6 +3,7 @@
 - js/cms-data.js        トップ・一覧・イベントで使う内容
 - news/（番号）.html     自分で書いた記事のページ。news.html を型にして作る
 - assets/news/（番号）.jpg  公開した記事で使った写真
+- assets/news/share-….jpg  記事のリンクを送ったときに出る画像。表紙に、図書館のロゴを付けたもの
 
 - 読むのは、だれでも読める published だけ。鍵はいらない。下書きは読まない（ルールで読めない）
 - 決まった項目と、サイトで表示できるブロックだけを書き出す。リンクは https:// だけを通す
@@ -26,6 +27,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from share_image import share_image, share_name
+
 PROJECT = "tewatashi-c9f83"
 SITE = Path(__file__).resolve().parent.parent
 IMAGES = SITE / "assets" / "images"
@@ -33,6 +36,7 @@ HEAD = "// 管理画面で公開した内容から、自動で作られます。
 URL_FORM = re.compile(r'https://[A-Za-z0-9.-]+(:\d+)?([/?#][^\s\\<>"]*)?')
 PHOTO_ID = re.compile(r"[A-Za-z0-9]{20}")
 PERSON = re.compile(r"person:([a-z0-9-]{1,40}):(red|blue|yellow)")
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 PAGE_ID = re.compile(r"[A-Za-z0-9-]{1,40}")
 JOINER = "\u2060"  # 見えない文字。書いた * を、太字の印とまちがえないようにする
 
@@ -125,6 +129,9 @@ def photo_file(photo):
     return f"assets/news/{photo}.jpg"
 
 
+LISTS = {"bulletListItem": "list", "numberedListItem": "steps"}
+
+
 def site_blocks(blocks):
     out, last = [], ""
     for block in items_of(blocks):
@@ -154,16 +161,24 @@ def site_blocks(blocks):
             url = safe_url(props.get("url"))
             if not url:
                 continue
-            out.append({"type": "card", "url": url, "title": text_field(props.get("title"), 200) or re.match(r"https://([^/:?#]+)", url).group(1)})
-        elif kind in ("paragraph", "bulletListItem", "notice"):
+            out.append({"type": "card", "url": url, "title": text_field(props.get("title"), 200) or re.match(r"https://([^/:?#]+)", url).group(1),
+                        **{k: v for k, v in (("text", text_field(props.get("text"), 200)), ("image", safe_url(props.get("image")))) if v}})
+        elif kind == "video":
+            props = block.get("props") if isinstance(block.get("props"), dict) else {}
+            if not VIDEO_ID.fullmatch(str(props.get("video") or "")):
+                continue
+            out.append({"type": "video", "id": props["video"]})
+        elif kind == "divider":
+            out.append({"type": "line"})
+        elif kind in ("paragraph", "bulletListItem", "numberedListItem", "notice", "quote"):
             text = markup(block.get("content"))
-            if text and kind == "bulletListItem":
-                if last == "bulletListItem" and out and out[-1]["type"] == "list":
+            if text and kind in LISTS:
+                if last == kind and out and out[-1]["type"] == LISTS[kind]:
                     out[-1]["items"].append(text)
                 else:
-                    out.append({"type": "list", "items": [text]})
+                    out.append({"type": LISTS[kind], "items": [text]})
             elif text:
-                out.append({"type": "note" if kind == "notice" else "text", "text": text})
+                out.append({"type": {"notice": "note", "quote": "quote"}.get(kind, "text"), "text": text})
         else:
             continue  # 知らないブロックは捨てる
         last = kind
@@ -184,7 +199,8 @@ def read_news(document):
         item["image"] = {"person": person[1], "tone": person[2]}
     elif PHOTO_ID.fullmatch(get("cover")):
         x, y = (min(100, max(0, int(fields.get(k, {}).get("integerValue", 50)))) for k in ("coverX", "coverY"))
-        item["image"] = {"src": photo_file(get("cover")), "x": x, "y": y}
+        zoom = min(300, int(fields.get("coverZoom", {}).get("integerValue", 100)))
+        item["image"] = {"src": photo_file(get("cover")), "x": x, "y": y, **({"zoom": zoom} if zoom > 100 else {})}
     if get("url"):
         item["url"] = safe_url(get("url"))
         return item if item["url"] else None
@@ -276,14 +292,25 @@ def photo_html(b):
     return f'<figure><img src="{esc(b["src"])}" alt="{esc(b.get("alt") or "")}"{wh}>{caption}</figure>'
 
 
+def card_html(b):
+    text = f"<span>{esc(b['text'])}</span>" if b.get("text") else ""
+    image = f'<img src="{esc(b["image"])}" alt="" loading="lazy" referrerpolicy="no-referrer">' if b.get("image") else ""
+    host = re.match(r"https://([^/:?#]+)", b["url"]).group(1)
+    return f'<a class="post-card" href="{esc(b["url"])}" target="_blank" rel="noopener"><b>{esc(b["title"])}</b>{text}<small>{esc(host)}</small>{image}</a>'
+
+
 BLOCK = {
     "text": lambda b: f"<p>{rich(b['text'])}</p>",
     "h": lambda b: ('<h3 class="post-big">' if b.get("big") else "<h3>") + f"{esc(b['text'])}</h3>",
     "list": lambda b: "<ul>" + "".join(f"<li>{rich(t)}</li>" for t in b["items"]) + "</ul>",
+    "steps": lambda b: "<ol>" + "".join(f"<li>{rich(t)}</li>" for t in b["items"]) + "</ol>",
+    "quote": lambda b: f"<blockquote>{rich(b['text'])}</blockquote>",
+    "line": lambda b: "<hr>",
+    "video": lambda b: f'<div class="post-video"><iframe src="https://www.youtube-nocookie.com/embed/{esc(b["id"])}" title="YouTubeの動画" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>',
     "facts": lambda b: "<dl>" + "".join(f"<div><dt>{esc(k)}</dt><dd>{rich(v)}</dd></div>" for k, v in b["items"]) + "</dl>",
     "note": lambda b: f'<p class="post-note">{rich(b["text"])}</p>',
     "image": photo_html,
-    "card": lambda b: f'<a class="post-card" href="{esc(b["url"])}" target="_blank" rel="noopener"><b>{esc(b["title"])}</b><small>{esc(re.match(r"https://([^/:?#]+)", b["url"]).group(1))}</small></a>',
+    "card": card_html,
 }
 
 
@@ -299,7 +326,10 @@ def day_label(date):
 def cover_html(image):
     if image.get("person"):
         return f'<div class="art-cover is-person tone-{image["tone"]}"><img class="person" src="assets/images/person-{image["person"]}.webp" alt=""></div>'
-    return f'<img class="art-cover" src="{image["src"]}" alt="" style="object-position:{image["x"]}% {image["y"]}%">'
+    x, y = image["x"], image["y"]
+    if image.get("zoom"):
+        return f'<div class="art-cover is-zoom"><img src="{image["src"]}" alt="" style="object-position:{x}% {y}%;transform:scale({image["zoom"] / 100:g});transform-origin:{x}% {y}%"></div>'
+    return f'<img class="art-cover" src="{image["src"]}" alt="" style="object-position:{x}% {y}%">'
 
 
 def lead_of(blocks, limit):
@@ -309,7 +339,8 @@ def lead_of(blocks, limit):
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
-def article_page(template, item):
+def article_page(template, item, share=""):
+    """share は、リンクを送ったときに出る画像。ないときは、図書館の画像のまま"""
     title = f'{item["title"]}｜北習志野てわたし図書館'
     lead = item["text"] if not item["blocks"] else lead_of(item["blocks"], 110) or item["text"] or item["title"]
     attr = lambda v: html.escape(v, quote=True)
@@ -317,8 +348,8 @@ def article_page(template, item):
     page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{attr(title)}</title>", page, count=1)
     for name, value in (('property="og:title"', title), ('name="description"', lead), ('property="og:description"', lead), ('property="og:type"', "article")):
         page = re.sub(rf'<meta {name} content="[^"]*">', lambda _: f'<meta {name} content="{attr(value)}">', page, count=1)
-    if item.get("image", {}).get("src"):
-        page = page.replace("assets/images/ogp.jpg", item["image"]["src"])
+    if share:
+        page = page.replace("assets/images/ogp.jpg", share)
     main_html = f'''<main class="art" data-id="{item["id"]}">
 <p class="art-back"><a href="news.html">最近のてわたし</a></p>
 <h1>{esc(item["title"])}</h1>
@@ -351,6 +382,21 @@ def bodies(item):
 
 def photos_in(item):
     return [b["src"] for blocks in bodies(item) for b in blocks if b["type"] == "image"] + ([item["image"]["src"]] if item.get("image", {}).get("src") else [])
+
+
+def write_share(root, item):
+    """リンクを送ったときに出る画像を作り、置き場所を返す。作れない写真のときは、写真をそのまま使う"""
+    image = item.get("image")
+    if not image:
+        return ""
+    src = f"assets/news/{share_name(image)}"
+    if not (root / src).exists():
+        try:
+            write(root / src, share_image(image, root))
+        except (OSError, ValueError, SyntaxError) as e:
+            print(f"ロゴ入りの画像を作れませんでした: {item['id']} {e}", file=sys.stderr)
+            return image.get("src", "")
+    return src
 
 
 def read_before(path):
@@ -398,7 +444,8 @@ def main():
         return
     lost = bool(before.get("news")) and not news and not args.allow_empty
     template = (SITE / "news.html").read_text(encoding="utf-8")
-    articles = {f'{n["id"]}.html': article_page(template, n) for n in news if "blocks" in n}
+    shares = {n["id"]: write_share(args.root, n) for n in news if "blocks" in n}
+    articles = {f'{n["id"]}.html': article_page(template, n, shares[n["id"]]) for n in news if "blocks" in n}
     for name, page in articles.items():
         write(pages / name, page)
     # 目次と一覧には、本文のかわりに、はじめの文章だけを入れる
@@ -412,7 +459,7 @@ def main():
     if lost:
         raise SystemExit("公開中のニュースが0件です。前のニュースを残しました。全部やめるときは --allow-empty を付けてください")
     # 公開をやめた記事のページと、使わなくなった写真を片づける。この2つの置き場所には、ここで作ったものだけがある
-    used = {Path(s).name for item in news + events for s in photos_in(item)}
+    used = {Path(s).name for item in news + events for s in photos_in(item)} | {Path(s).name for s in shares.values()}
     for path in [p for p in pages.glob("*.html") if p.name not in articles] + [p for p in photos.glob("*.jpg") if p.name not in used]:
         path.unlink()
     print(f"ニュース{len(news)}件（記事のページ{len(articles)}件）、イベントの紹介{len(events)}件を書き出しました")

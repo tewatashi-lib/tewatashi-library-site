@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanBlocks, draftOf, newsId, photosOf, publishedOf, editorBlocks, eventDraftOf, eventId, eventStart, safeUrl, siteBlocks, siteItem } from '../src/content.js'
+import { cleanBlocks, draftOf, leadOf, youtubeId, newsId, photosOf, publishedOf, editorBlocks, eventDraftOf, eventId, eventStart, safeUrl, siteBlocks, siteItem } from '../src/content.js'
 import { conflictOf, descriptionOf, markOf, readDescription, seenOf } from '../src/description.js'
 import { readAutosave, removeAutosave, writeAutosave } from '../src/autosave.js'
 
@@ -23,12 +23,15 @@ const BODY = [
   { type: 'photo', props: { image: 'P'.repeat(20), caption: ' 本棚 <1> ', w: 800, h: 600 } }, { type: 'photo', props: { image: 'q'.repeat(20), caption: '', w: 0, h: 'x' } },
   { type: 'card', props: { url: 'https://example.com/a?b=1&c=2', title: '' } }, { type: 'card', props: { url: 'https://example.com/', title: 'ページ "名"' } },
   p(t('**太字ではない** a*b')), p(t('太字\n\n2段', true)), p(t('<script>alert(1)</script>')),
+  { type: 'numberedListItem', props: { start: 3 }, content: [t('はじめに')] }, { type: 'numberedListItem', content: [t('つぎに', true)] }, li(t('点')),
+  { type: 'quote', content: [t('引用\n2行目')] }, { type: 'divider' }, { type: 'video', props: { video: 'dQw4w9WgXcQ' } },
+  { type: 'card', props: { url: 'https://example.com/c', title: '題', text: ` 説明 "1"\n${'あ'.repeat(300)}`, image: 'https://example.com/a.jpg?x=1&y=2' } }, { type: 'card', props: { url: 'https://example.com/d', title: '題', text: '', image: 'javascript:1' } },
 ]
 const python = (code, input) => execFileSync('python3', ['-c', `import sys, json; sys.path.insert(0, '../tools'); import update_cms as u; d = json.load(sys.stdin); print(json.dumps(${code}, ensure_ascii=False))`], { input: JSON.stringify(input), encoding: 'utf8' })
 
-test('本文：サイトの7種類に変わる', () => {
+test('本文：サイトの種類に変わる', () => {
   const site = siteBlocks(cleanBlocks(BODY))
-  assert.deepEqual(site.map((b) => b.type), ['text', 'h', 'h', 'list', 'list', 'facts', 'note', 'image', 'image', 'card', 'card', 'text', 'text', 'text'])
+  assert.deepEqual(site.map((b) => b.type), ['text', 'h', 'h', 'list', 'list', 'facts', 'note', 'image', 'image', 'card', 'card', 'text', 'text', 'text', 'steps', 'list', 'quote', 'line', 'video', 'card', 'card'])
   assert.equal(site[0].text, 'はじめ**太字**\n2行目[リンク［1］](https://example.com/a_%28b%29%2A?x=1&y=2)')
   assert.deepEqual(site[5].items, [['参加費', '300円**[くわしく](https://example.com/)**']])
 })
@@ -44,8 +47,24 @@ test('仕上がりの確認（JavaScript）と書き出し（Python）が、同�
   for (const [, safe] of urls) if (safe) assert.equal(JSON.parse(python('u.safe_url(d)', safe)), safe)
   assert.deepEqual(urls.filter(([, safe]) => !safe).map(([u]) => u), ['http://example.com/', 'javascript:alert(1)', 'https://a b.com/', 'https://user@example.com/', '/relative', ''])
 })
+test('YouTubeのアドレス、表紙の大きさ、説明欄に書く形', () => {
+  for (const u of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3', 'https://youtu.be/dQw4w9WgXcQ?si=x', 'https://m.youtube.com/shorts/dQw4w9WgXcQ', 'https://www.youtube.com/live/dQw4w9WgXcQ']) assert.equal(youtubeId(u), 'dQw4w9WgXcQ')
+  for (const u of ['https://www.youtube.com/@channel', 'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ', 'https://example.com/watch?v=dQw4w9WgXcQ', 'https://youtu.be/"><script>', 'x', '']) assert.equal(youtubeId(u), '')
+  const form = { date: '2026-06', title: '題', text: '', mode: 'article', url: '', cover: 'c'.repeat(20), coverX: 20, coverY: 30 }
+  assert.ok(!('coverZoom' in draftOf(form, BODY, true)) && !('coverZoom' in draftOf({ ...form, cover: 'person:map:red', coverZoom: 200 }, BODY, true)))
+  const d = publishedOf(draftOf({ ...form, coverZoom: 999 }, BODY, true)); assert.equal(d.coverZoom, 300)
+  const site = siteItem({ ...d, id: 'x' }); assert.deepEqual(site.image, { src: `assets/news/${'c'.repeat(20)}.jpg`, x: 20, y: 30, zoom: 300 })
+  const fields = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Number.isInteger(v) ? { integerValue: String(v) } : { stringValue: v }]))
+  assert.deepEqual(JSON.parse(python('u.read_news(d)', { name: 'a/x', fields })), site)
+  const window = {}; new Function('window', readFileSync('../js/post.js', 'utf8'))(window)
+  for (const image of [site.image, { ...site.image, zoom: 125 }, { src: 'a.jpg', x: 1, y: 2 }]) assert.ok(window.TEWATASHI_POST.articleHtml({ ...site, image }).includes(JSON.parse(python('u.cover_html(d)', image))))
+  assert.equal(leadOf(site.blocks, 110), JSON.parse(python('u.lead_of(d, 110)', site.blocks)))
+  const note = window.TEWATASHI_POST.writeNote(site.blocks)
+  for (const part of ['1. はじめに\n2. つぎに', '引用\n2行目', '動画：https://www.youtube.com/watch?v=dQw4w9WgXcQ']) assert.ok(note.includes(part), part)
+  assert.deepEqual(editorBlocks(site.blocks).slice(-7).map((b) => b.type), ['numberedListItem', 'bulletListItem', 'quote', 'divider', 'video', 'card', 'card'])
+})
 test('書き出しは、あぶないリンクと知らないブロックを捨てる', () => {
-  const evil = [{ type: 'image', props: { url: 'x' } }, { type: 'html', content: [t('x')] }, { type: 'photo', props: { image: '../x' } }, { type: 'photo' }, { type: 'card', props: { url: 'javascript:1' } }, p(link('javascript:alert(1)', t('押す'))), p(link('http://example.com', t('古い'))), null, 'x', table([[t('a')], [t('b')], [t('c')]]), { type: 'table' }, { type: 'paragraph', content: 'x' }]
+  const evil = [{ type: 'image', props: { url: 'x' } }, { type: 'html', content: [t('x')] }, { type: 'photo', props: { image: '../x' } }, { type: 'photo' }, { type: 'video', props: { video: '"><script>' } }, { type: 'video' }, { type: 'card', props: { url: 'javascript:1' } }, p(link('javascript:alert(1)', t('押す'))), p(link('http://example.com', t('古い'))), null, 'x', table([[t('a')], [t('b')], [t('c')]]), { type: 'table' }, { type: 'paragraph', content: 'x' }]
   assert.deepEqual(JSON.parse(python('u.site_blocks(d)', evil)), [{ type: 'text', text: '押す' }, { type: 'text', text: '古い' }])
   assert.deepEqual(siteBlocks(cleanBlocks([p(link('javascript:alert(1)', t('押す')))])), [{ type: 'text', text: '押す' }])
   assert.throws(() => cleanBlocks([table([[t('a')], [t('b')], [t('c')]])]), /2列/)
@@ -108,6 +127,14 @@ test('書き出し：並び順、記事のページ、写真、失敗したと�
     assert.ok(html.includes(made.trim()), made)
     for (const part of ['<base href="../">', '<title>題&lt;b&gt;｜', 'content="はじめの&quot;文章&quot;"', 'content="article"', '<h1>題&#60;b&#62;</h1>', '2026年6月1日', `<img src="assets/news/${A}.jpg" alt="絵" width="3" height="2">`, 'class="page-art"', 'js/news.js']) assert.ok(html.includes(part), part)
     assert.doesNotMatch(html, /読めない|news-all|題<b>/)
+    // リンクを送ったときの画像。こわれた写真のときは、写真のまま。表紙が変わると、名前も変わり、前のものは消える
+    const shares = () => readdirSync(join(root, 'assets/news')).filter((f) => f.startsWith('share-'))
+    assert.ok(html.includes(`og:image" content="https://tewatashi-lib.com/assets/news/${A}.jpg"`)); assert.deepEqual(shares(), [])
+    copyFileSync('../assets/images/photo-table.jpg', photo); assert.equal(await run(), 0)
+    const [first] = shares(); assert.match(first, /^share-[0-9a-f]{16}\.jpg$/); assert.ok(readFileSync(page, 'utf8').includes(`og:image" content="https://tewatashi-lib.com/assets/news/${first}"`))
+    const cover = documents[3].fields.cover; documents[3].fields.cover = { stringValue: 'person:tea-time:blue' }; assert.equal(await run(), 0)
+    const drawn = shares(); assert.equal(drawn.length, 1); assert.notEqual(drawn[0], first)
+    documents[3].fields.cover = cover; assert.equal(await run(), 0); assert.deepEqual(shares(), [first])
     assert.ok(existsSync(photo)); assert.ok(!asked.some((u) => /drafts|editors/.test(u)))
     const kept = [out, page].map((f) => readFileSync(f, 'utf8'))
     asked.length = 0; assert.equal(await run(), 0); assert.ok(!asked.some((u) => u.endsWith(A))) // 前に書き出した写真は、読み直さない
@@ -121,7 +148,7 @@ test('書き出し：並び順、記事のページ、写真、失敗したと�
     documents = [event]; assert.notEqual(await run(), 0)
     assert.equal(news().length, 3); assert.match(readFileSync(out, 'utf8'), /"names": \["会"\]/)
     documents = all.slice(0, 1); assert.equal(await run(), 0) // 公開をやめた記事は、ページも写真も消える
-    assert.ok(!existsSync(page) && !existsSync(photo))
+    assert.ok(!existsSync(page) && !existsSync(photo)); assert.deepEqual(shares(), [])
     documents = []; assert.equal(await run(host, '--allow-empty'), 0)
     assert.deepEqual(news(), [])
   } finally { server.close() }
@@ -155,7 +182,7 @@ test('イベント：保存する形と、書き出し（JavaScript と Python�
 })
 test('サイトを開いたとき：書き出しのあとに変わった分だけを重ねる', async () => {
   globalThis.__PEOPLE__ = ['tea-time']
-  const { leadOf, merge } = await import('../src/merge.js')
+  const { merge } = await import('../src/merge.js')
   const old = (id, date) => ({ id, date, title: id, text: '', url: 'https://example.com/' })
   const doc = (id, date, extra = {}) => ({ id, kind: 'news', date, title: id, text: '', url: '', cover: 'person:tea-time:red', coverX: 50, coverY: 50, bodyJson: JSON.stringify(BODY), createdAt: '2027-01-01T00:00:00Z', ...extra })
   const base = { seen: 's', news: [old('c', '2026-12'), old('b', '2026-06'), old('a', '2025-01')], events: [{ id: 'e1' }] }

@@ -1,7 +1,7 @@
 import { doc, getDoc } from 'firebase/firestore'
 import { db, usingEmulators } from './firebase'
 
-// 「いますぐ更新」。1時間ごとの自動更新（.github/workflows/calendar.yml）を、その場で動かす
+// 「カレンダーを読みこむ」。1時間ごとの自動更新（.github/workflows/calendar.yml）を、その場で動かす
 // 動かす鍵は、Firestoreの settings/update（{ repo, token }）から読む。編集者だけが読めて、入れるのはFirebaseの管理画面からだけ
 const API = usingEmulators ? new URL('../github', window.location.href).href : 'https://api.github.com'
 const EVERY = usingEmulators ? 300 : 5000, WAIT = 6 * 60e3

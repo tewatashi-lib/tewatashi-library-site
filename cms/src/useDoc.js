@@ -13,6 +13,7 @@ export default function useDoc({ name, item, start, toData, id, showAt, before, 
   const [stale, setStale] = useState(() => Boolean(stored && stored.revision !== (item?.revision || 0)))
   const [restored] = useState(() => (stored && !stale ? stored : null))
   const [original, setOriginal] = useState(item)
+  const latest = useRef(item) // 最後に保存した内容。保存のすぐあとに使う
   const [form, setForm] = useState(() => ({ ...start.form, ...restored?.form }))
   const [initial, setInitial] = useState(() => restored?.blocks || start.blocks)
   const [version, setVersion] = useState(0) // 変えると、本文の欄を作り直す
@@ -29,7 +30,7 @@ export default function useDoc({ name, item, start, toData, id, showAt, before, 
   useEffect(() => { onDirty(dirty) }, [dirty])
   useEffect(() => {
     if (!dirty || busy || !edits) return undefined
-    const write = () => setKept(keep() ? '書きかけを残しました' : '書きかけを残せません')
+    const write = () => setKept(keep() ? `自動保存 ${new Date().toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' })}` : '自動保存できません')
     const timer = setTimeout(write, 600)
     window.addEventListener('pagehide', write)
     return () => { clearTimeout(timer); window.removeEventListener('pagehide', write) }
@@ -40,7 +41,7 @@ export default function useDoc({ name, item, start, toData, id, showAt, before, 
     try { return (await work()) !== false } catch (e) { setError(messageOf(e)); return false } finally { setBusy(false) }
   }
   return {
-    form, update, blocks, initial, version, original, dirty, busy, error, setError, kept, touch,
+    form, update, blocks, initial, version, original, latest, dirty, busy, error, setError, kept, touch,
     stale: stale ? stored : null,
     dropStale: () => { removeAutosave(key); setStale(false) },
     save: (action) => run(async () => {
@@ -56,7 +57,7 @@ export default function useDoc({ name, item, start, toData, id, showAt, before, 
       }
       const record = await saveItem(data, original, action, newId, publish && showAt ? showAt(form) : 0)
         .catch((e) => { throw wrote ? new Error(`Googleカレンダーには書きこめましたが、サイトに出せませんでした。もう一度押してください。（${messageOf(e)}）`) : e })
-      removeAutosave(key); setOriginal(record); setDirty(false); setKept('')
+      removeAutosave(key); latest.current = record; setOriginal(record); setDirty(false); setKept('')
       return true
     }),
     remove: () => run(async () => { await deleteItem(original); removeAutosave(key); setDirty(false) }),

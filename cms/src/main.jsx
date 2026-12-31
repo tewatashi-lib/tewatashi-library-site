@@ -2,7 +2,7 @@ import { Component, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { login, logout, messageOf, watchAll, watchEditor } from './cms'
 import { usingEmulators } from './firebase'
-import { EventEditor, EventHome, itemFor } from './Events'
+import { EventEditor, EventHome } from './Events'
 import { NewsEditor, NewsHome } from './News'
 import { readKey, updateNow } from './update'
 import './admin.css'
@@ -36,8 +36,9 @@ function Site() {
   const [tab, setTab] = useState('news')
   const [open, setOpen] = useState(null) // { key, kind, item, event, sameName, adopt }
   const [toast, setToast] = useState('')
-  const [gate, setGate] = useState(null) // 「いますぐ更新」の鍵。入れていないときは、ボタンを出さない
+  const [gate, setGate] = useState(null) // 「カレンダーを読みこむ」の鍵。入れていないときは、ボタンを出さない
   const [updating, setUpdating] = useState(false)
+  const [todo, setTodo] = useState(0) // 紹介がまだのイベントの数
   const [fresh, setFresh] = useState(0) // 更新したあと、イベントのページを読み直す
   useEffect(() => { readKey().then(setGate, () => {}) }, [])
   const refresh = async () => {
@@ -77,14 +78,12 @@ function Site() {
   return <>
     {!open && <aside className="ad-side">
       <img src="../assets/images/logo-wide.png" width="640" height="145" alt="北習志野てわたし図書館" />
-      <nav aria-label="直すところ">{[['news', '最近のてわたし'], ['event', 'イベント']].map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setToast('') }}>{label}</button>)}
-        {gate && <><button type="button" className="ad-now" disabled={updating} onClick={refresh}>{updating ? '更新中…' : 'いますぐ更新'}</button><p className="ad-hint">Googleカレンダーの予定を、1時間待たずに取りこみます。ここで書いた内容は、押さなくてもすぐ出ます。</p></>}</nav>
+      <nav aria-label="直すところ">{[['news', '最近のてわたし'], ['event', 'イベント']].map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} aria-label={label} onClick={() => { setTab(key); setToast(''); window.scrollTo(0, 0) }}>{label}{key === 'event' && todo > 0 && <em title="紹介がまだのイベント">{todo}</em>}</button>)}</nav>
       <div>{usingEmulators && <p>手元で試しています</p>}<a href="../index.html" target="_blank" rel="noopener">サイトを見る</a><button type="button" onClick={() => logout()}>ログアウト</button></div>
     </aside>}
     {body}
-    {/* イベントのページは、書いているあいだも残しておく。もどったときに、同じ場所から続けられる */}
     {data && <div hidden={Boolean(open) || tab !== 'news'}><NewsHome {...of('news')} say={setToast} onOpen={(item) => start({ kind: 'news', item })} /></div>}
-    {data && tab === 'event' && <div className={open ? 'ad-away' : ''}><EventHome key={fresh} {...of('event')} say={setToast} onOpen={(event, sameName) => start({ kind: 'event', event, sameName, item: itemFor(of('event').items, event, sameName) || null })} /></div>}
+    {data && <EventHome key={fresh} {...of('event')} hidden={Boolean(open) || tab !== 'event'} onCount={setTodo} refresh={gate && refresh} updating={updating} onOpen={(event, sameName, item) => start({ kind: 'event', event, sameName, item: item || null })} />}
     {toast && <p className="ad-toast" role="status" onClick={() => setToast('')}>{toast}</p>}
   </>
 }

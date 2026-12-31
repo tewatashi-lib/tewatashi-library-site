@@ -86,7 +86,7 @@ test('公開：選んでいないほうの中身は出せない', async () => {
 })
 test('決めた項目と長さのほかは、書けない', async () => {
   const db = editor()
-  const bad = [{ title: '' }, { title: 'あ'.repeat(61) }, { text: 'あ'.repeat(81) }, { date: '2026-13' }, { date: '2026-6' }, { date: '2026-06-32' }, { cover: '../x' }, { cover: 'person:a:pink' }, { cover: 'person:../a:red' }, { coverX: 101 }, { coverY: 1.5 }, { url: 'http://example.com' }, { url: 'javascript:alert(1)' }, { url: 'https://a b' },
+  const bad = [{ title: '' }, { title: 'あ'.repeat(61) }, { text: 'あ'.repeat(81) }, { date: '2026-13' }, { date: '2026-6' }, { date: '2026-06-32' }, { cover: '../x' }, { cover: 'person:a:pink' }, { cover: 'person:../a:red' }, { coverX: 101 }, { coverY: 1.5 }, { coverZoom: 99 }, { coverZoom: 301 }, { coverZoom: '150' }, { url: 'http://example.com' }, { url: 'javascript:alert(1)' }, { url: 'https://a b' },
     { bodyJson: 'a'.repeat(100001) }, { bodyJson: [] }, { mode: 'x' }, { kind: 'event' }, { kind: 'page' }, { phone: '090' }, { updatedBy: 'someone' }, { revision: 1.5 }, { revision: '1' }]
   for (const patch of bad) await assertFails(setDoc(doc(db, 'drafts', ID), draft(patch)))
   await assertFails(setDoc(doc(db, 'drafts', 'short'), draft()))
@@ -145,6 +145,24 @@ test('表紙のイラスト。更新の鍵は、編集者だけが読めて、�
   await assertSucceeds(getDoc(doc(db, 'settings', 'update')))
   for (const other of [anon(), as('no', google('no@example.com')), as('ed', google('ed@example.com', { email_verified: false }))]) await assertFails(getDoc(doc(other, 'settings', 'update')))
   await assertFails(setDoc(doc(db, 'settings', 'update'), { repo: 'a/b', token: 'y' })); await assertFails(getDocs(collection(db, 'settings')))
+})
+test('表紙の大きさ：下書きと同じ数字だけを出せる', async () => {
+  const db = editor()
+  await assertFails(both(db, draft({ coverZoom: 150 }), live())); await assertFails(both(db, draft(), live({ coverZoom: 150 })))
+  await assertSucceeds(both(db, draft({ coverZoom: 150 }), live({ coverZoom: 150 })))
+})
+test('確認用のリンク：番号を知っている人だけが読める。編集者だけが作れて、止められる', async () => {
+  const db = editor(), token = 'aB3_-'.repeat(7).slice(0, 32), ref = (d, id = token) => doc(d, 'previews', id)
+  const copy = (patch = {}) => ({ kind: 'news', post: ID, date: '2026-06', title: '題', text: '', url: '', cover: '', coverX: 50, coverY: 50, bodyJson: '[]', updatedAt: serverTimestamp(), ...patch })
+  await assertFails(setDoc(ref(db), copy())) // 下書きがない
+  await assertSucceeds(setDoc(doc(db, 'drafts', ID), draft()))
+  for (const other of [anon(), as('no', google('no@example.com'))]) await assertFails(setDoc(ref(other), copy()))
+  for (const patch of [{ title: '' }, { url: 'javascript:1' }, { updatedBy: 'ed' }, { kind: 'event' }, { cover: '../x' }, { bodyJson: 'a'.repeat(100001) }, { post: 'x' }]) await assertFails(setDoc(ref(db), copy(patch)))
+  await assertFails(setDoc(ref(db, 'short'), copy()))
+  await assertSucceeds(setDoc(ref(db), copy())); await assertSucceeds(setDoc(ref(db), copy({ title: '直した', coverZoom: 200 })))
+  await assertSucceeds(getDoc(ref(anon()))); await assertFails(getDocs(collection(anon(), 'previews'))); await assertSucceeds(getDocs(collection(db, 'previews')))
+  await assertFails(getDoc(doc(anon(), 'drafts', ID)))
+  await assertFails(deleteDoc(ref(anon()))); await assertSucceeds(deleteDoc(ref(db)))
 })
 test('公開をやめたしるし：編集者だけが、いまの時刻で書ける', async () => {
   const ref = (db, id = ID) => doc(db, 'gone', id)

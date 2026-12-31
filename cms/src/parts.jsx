@@ -28,6 +28,11 @@ export function Inline({ as: Tag = 'span', value, onChange, view, label, ...prop
     onInput={(e) => { const text = e.currentTarget.textContent.replace(/\n/g, ''); if (!text) e.currentTarget.innerHTML = ''; onChange(text) }} />
 }
 
+// 書く画面の、ひとまとまり。何の欄で、どこに出るかを、いつも横（せまい画面では上）に出す。off は、プレビューのとき
+export const Zone = ({ name, title, note, off, children }) => <section className={off ? undefined : `ad-zone is-${name}`}>
+  {!off && <div className="ad-label"><div><b>{title}</b><span>{note}</span></div></div>}{children}
+</section>
+
 // 画面がせまいとき（スマホなど）。右の欄を出さず、道具を下に置く
 export function useSmall() {
   const [query] = useState(() => window.matchMedia('(max-width: 999px)'))
@@ -64,24 +69,24 @@ export function EditBar({ doc, item, onBack, onDone, publishNote, words, extra =
   const go = words.go || (booking ? '予約する' : status === 'live' ? '更新する' : '公開する')
   const close = () => setAsk('')
   const finish = async (work, message) => { close(); if (await work()) onDone(message) }
+  const keep = async () => { if (await doc.save('save')) say(live || words.go ? '下書きに保存しました。サイトの内容は、まだ変わりません' : '下書きに保存しました') }
   const menu = [
-    small && ['プレビュー', onPreview],
+    small && ['下書き保存', keep],
+    small && onSettings && ['プレビュー', onPreview],
     ...extra,
     doc.dirty && ['書きかけを消して、元に戻す', () => setAsk('reset')],
     live && [status === 'booked' ? '予約を取り消す' : words.stop, () => setAsk('unpublish')],
     doc.original && !live && [words.drop, () => setAsk('remove')],
   ].filter(Boolean)
   const back = () => { if (doc.leave()) onBack(); else setAsk('leave') }
-  const state = doc.busy ? '保存しています' : doc.dirty && doc.kept ? doc.kept : status === 'booked' ? `${clock(item.showAt)} に公開` : item?.changed ? '直しは、まだ出ていません' : ''
+  const state = doc.busy ? '保存しています' : doc.dirty && doc.kept ? doc.kept : status === 'booked' ? `${clock(item.showAt)} に公開` : item?.changed ? '直しは、まだ出ていません' : doc.original && !doc.dirty ? '保存済み' : ''
   return <>
     <footer className="ad-bar">
       {preview ? <><p className="ad-state">サイトでの見え方です</p><button type="button" className="ad-go" onClick={onPreview}>編集に戻る</button></> : <>
         <button type="button" className="ad-quiet" aria-label="一覧へもどる" onClick={back}>←<span className="ad-pc"> 一覧</span></button>
-        <Badge status={status} label={words.badge} />
-        <p className="ad-state" role="status">{state}</p>
-        {onSettings && small && <button type="button" className="ad-quiet" onClick={onSettings}>設定</button>}
-        {!small && <button type="button" onClick={onPreview}>プレビュー</button>}
-        <button type="button" disabled={doc.busy} aria-label="下書き保存" onClick={async () => { if (await doc.save('save')) say(live || words.go ? '下書きに保存しました。サイトの内容は、まだ変わりません' : '下書きに保存しました') }}><span className="ad-pc">下書き</span>保存</button>
+        <div className="ad-where"><Badge status={status} label={words.badge} /><p className="ad-state" role="status">{state}</p></div>
+        {onSettings && small ? <button type="button" className="ad-quiet" onClick={onSettings}>設定</button> : <button type="button" className={small ? 'ad-quiet' : ''} onClick={onPreview}>プレビュー</button>}
+        {!small && <button type="button" disabled={doc.busy} onClick={keep}>下書き保存</button>}
         <button type="button" className="ad-go" disabled={doc.busy} onClick={() => setAsk('publish')}>{go}</button>
         {menu.length > 0 && <button type="button" className="ad-quiet" aria-label="そのほかの操作" disabled={doc.busy} onClick={() => setAsk('menu')}>…</button>}
       </>}

@@ -4,5 +4,6 @@
 ミューズ用_*.md
 cms/node_modules/
 cms/.try/
+__pycache__/
 *-debug.log
 js/cms-data.tmp
