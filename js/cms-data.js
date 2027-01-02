@@ -1,6 +1,6 @@
 // 管理画面で公開した内容から、自動で作られます。手で直しても、次の更新で消えます（tools/update_cms.py）
 window.TEWATASHI_CMS = {
-  "seen": "2027-01-02T10:56:15.088Z",
+  "seen": "2027-01-02T10:59:48.388Z",
   "news": [
     {"id": "20261231-4g2yr3", "date": "2026-12-31", "title": "h", "text": "", "image": {"person": "round-table", "tone": "blue"}, "lead": "nj"},
     {"id": "20260601-zgwis2", "date": "2026-06", "title": "図書館から、ラジオです。", "text": "「キタナララヂオ」で、館長の話を聴く", "url": "https://open.spotify.com/episode/7e177iLTTH4kxaq0A1zgjg"},
@@ -10,7 +10,9 @@ window.TEWATASHI_CMS = {
   "events": [
     {"id": "1b14d418f7ed5d8c9ce2", "names": ["こころのほけんしつ"], "base": "", "tone": "", "person": "hello", "blocks": [], "buttons": [{"label": "Instagramで聞いてみる", "url": "https://ig.me/m/kitanarashino.tewatashi.lib"}], "days": {}, "at": 1798559728},
     {"id": "6d09d2e5ce1a13bb7c68", "names": ["新年会"], "base": "", "tone": "", "person": "", "blocks": [{"type": "text", "text": "誰でも参加できます。お気軽にどうぞ。"}, {"type": "facts", "items": [["参加費", "1,000円"], ["定員", "15名ほど"]]}, {"type": "text", "text": "申し込みは、北習志野てわたし図書館のInstagram DMからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/kitanarashino.tewatashi.lib"}], "days": {}, "at": 1798565429},
-    {"id": "47af78d9eb80afc63494", "names": ["日本語リトミック(スマイルリトミック)"], "base": "", "tone": "", "person": "", "blocks": [{"type": "facts", "items": [["イベント時間", "①10:00〜10:40 ②10:50〜11:30"]]}, {"type": "text", "text": "音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。"}, {"type": "text", "text": "申し込みは、スマイルリトミックのInstagramからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}], "days": {}, "at": 1798867878},
-    {"id": "ea39bf4de67cb629ba58", "names": ["お試し会"], "base": "", "tone": "", "person": "", "blocks": [], "buttons": [{"label": "Instagramで聞いてみる", "url": "https://ig.me/m/kitanarashino.tewatashi.lib"}], "days": {}, "at": 1798887375}
+    {"id": "47af78d9eb80afc63494", "names": ["日本語リトミック(スマイルリトミック)"], "base": "", "tone": "", "person": "", "blocks": [{"type": "facts", "items": [["イベント時間", "①10:00〜10:40 ②10:50〜11:30"]]}, {"type": "text", "text": "音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。"}, {"type": "text", "text": "申し込みは、スマイルリトミックのInstagramからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}], "days": {}, "at": 1798867878}
+  ],
+  "notices": [
+    {"uid": "t680a73833b2efb8061c0@google.com", "day": "2027-01-10", "series": false, "held": false, "n": 0, "at": 1798887588}
   ]
 };
