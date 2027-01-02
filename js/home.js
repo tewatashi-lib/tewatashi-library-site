@@ -1,4 +1,4 @@
-// トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、最近のてわたし。ページにないものは飛ばす。
+// トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、てわたし便り。ページにないものは飛ばす。
 // 「てわたしを借りる」では、イベントの紹介の窓だけを使う
 const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, ASK } = window.TEWATASHI_POST; // js/post.js
 
@@ -23,7 +23,7 @@ const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, A
   ).observe(film);
 })();
 
-// ---- 最近のてわたし。管理画面で公開したもの（js/cms-data.js）を出す。まだないあいだは、js/data.js のもの
+// ---- てわたし便り。管理画面で公開したもの（js/cms-data.js）を出す。まだないあいだは、js/data.js のもの
 const NEWS_MAX = 4; // 目次に並べる数。全部は news.html に並ぶ
 const showNews = () => {
   if (!document.querySelector('#news-list')) return;

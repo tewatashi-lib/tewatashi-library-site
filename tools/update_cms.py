@@ -351,7 +351,7 @@ def article_page(template, item, share=""):
     if share:
         page = page.replace("assets/images/ogp.jpg", share)
     main_html = f'''<main class="art" data-id="{item["id"]}">
-<p class="art-back"><a href="news.html">最近のてわたし</a></p>
+<p class="art-back"><a href="news.html">てわたし便り</a></p>
 <h1>{esc(item["title"])}</h1>
 <p class="art-date">{day_label(item["date"])}</p>
 {cover_html(item["image"]) if item.get("image") else ""}

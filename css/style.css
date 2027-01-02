@@ -2846,7 +2846,7 @@ body:has(.sheet[open], .day-sheet[open]) {
   }
 }
 
-/* ===== 縦書きの目次（最近のてわたし／紹介された記事・ラジオ）。1件ずつは縦書き、並びは左から新しい順 ===== */
+/* ===== 縦書きの目次（てわたし便り／紹介された記事・ラジオ）。1件ずつは縦書き、並びは左から新しい順 ===== */
 .toc {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 620px);

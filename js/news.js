@@ -2,7 +2,7 @@
 (() => {
   const { articleHtml, articleRow, esc } = window.TEWATASHI_POST; // js/post.js
   const newsOf = () => window.TEWATASHI_CMS?.news || window.TEWATASHI.news;
-  const page = (title, text) => `<p class="art-back"><a href="news.html">最近のてわたし</a></p><h1>${title}</h1>${text}`;
+  const page = (title, text) => `<p class="art-back"><a href="news.html">てわたし便り</a></p><h1>${title}</h1>${text}`;
   const GONE = page('この記事は、いま出ていません', '<p>公開を終えたか、アドレスが変わったようです。</p>');
   const showOthers = (id) => {
     const aside = document.querySelector('#news-more');

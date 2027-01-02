@@ -25,7 +25,7 @@ function App() {
   if (auth.user) return <Site key={auth.user.uid} />
   return <main className="ad-login">
     <img src="../assets/images/logo-wide.png" width="640" height="145" alt="北習志野てわたし図書館" />
-    <p>「最近のてわたし」と、イベントの紹介を直せます。</p>
+    <p>「てわたし便り」と、イベントの紹介を直せます。</p>
     <button type="button" className="ad-go" onClick={enter}>Googleでログイン</button>
     {(error || auth.error) && <p className="ad-warn" role="alert">{error || auth.error}</p>}
   </main>
@@ -78,7 +78,7 @@ function Site() {
   return <>
     {!open && <aside className="ad-side">
       <img src="../assets/images/logo-wide.png" width="640" height="145" alt="北習志野てわたし図書館" />
-      <nav aria-label="直すところ">{[['news', '最近のてわたし'], ['event', 'イベント']].map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} aria-label={label} onClick={() => { setTab(key); setToast(''); window.scrollTo(0, 0) }}>{label}{key === 'event' && todo > 0 && <em title="紹介がまだのイベント">{todo}</em>}</button>)}</nav>
+      <nav aria-label="直すところ">{[['news', 'てわたし便り'], ['event', 'イベント']].map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} aria-label={label} onClick={() => { setTab(key); setToast(''); window.scrollTo(0, 0) }}>{label}{key === 'event' && todo > 0 && <em title="紹介がまだのイベント">{todo}</em>}</button>)}</nav>
       <div>{usingEmulators && <p>手元で試しています</p>}<a href="../index.html" target="_blank" rel="noopener">サイトを見る</a><button type="button" onClick={() => logout()}>ログアウト</button></div>
     </aside>}
     {body}

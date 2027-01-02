@@ -39,7 +39,7 @@ export function NewsHome({ items, onOpen, say }) {
   const count = (s) => items.filter((i) => statusOf(i) === s).length
   const shown = items.filter((i) => i.title.includes(search.trim()) && (!filter || statusOf(i) === filter))
   return <main className="ad-work">
-    <div className="ad-head"><div><h1>最近のてわたし</h1><p>{first ? `いまサイトに出ている記事 ${now.length}件` : `公開中 ${count('live')}件・予約 ${count('booked')}件・下書き ${count('draft')}件`}</p></div>
+    <div className="ad-head"><div><h1>てわたし便り</h1><p>{first ? `いまサイトに出ている記事 ${now.length}件` : `公開中 ${count('live')}件・予約 ${count('booked')}件・下書き ${count('draft')}件`}</p></div>
       {!first && <button type="button" className="ad-go" onClick={() => onOpen(null)}>＋ 記事を書く</button>}</div>
     {first ? <section className="ad-first"><p>いまサイトに出ている{now.length}つの記事を、ここで直せるようにします。サイトの見た目は変わりません。</p>
       <button type="button" className="ad-go" disabled={busy} onClick={start}>{busy ? '準備しています' : 'はじめる'}</button></section>
@@ -154,7 +154,7 @@ export function NewsEditor({ item, live, onBack, onDone, onDirty, say }) {
   return <div className="ad-article">
     <div className="ad-page">
       <main className="art">
-        <p className="art-back">最近のてわたし</p>
+        <p className="art-back">てわたし便り</p>
         <Zone name="fixed" title="タイトルと日付" note="トップの目次と、記事の一覧にも出ます" off={Boolean(preview)}>
         {preview ? <h1>{form.title}</h1> : <Inline as="h1" label="タイトルを書く" value={form.title} onChange={(title) => update({ title: title.slice(0, MAX.title) })} />}
         <p className="art-date">{preview ? day(form.date) : <label className="ad-day">{day(form.date)}<input type="date" aria-label="日付" disabled={busy} min="2018-01-01" max="2099-12-31" value={`${form.date}-01`.slice(0, 10)} onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* 古いブラウザは、そのまま選ぶ */ } }} onChange={(e) => /^20\d\d-/.test(e.target.value) && update({ date: e.target.value })} /></label>}</p>

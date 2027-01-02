@@ -34,7 +34,7 @@ window.TEWATASHI_POST = (() => {
   window.document?.addEventListener('error', (e) => { if (e.target.matches?.('.post-card > img')) e.target.remove(); }, true);
   const blocksHtml = (blocks) => blocks.map((b) => BLOCK[b.type]?.(b) || '').join('');
 
-  // ---- 最近のてわたし：縦書きの目次。年月は漢数字にする
+  // ---- てわたし便り：縦書きの目次。年月は漢数字にする
   const kan = (n) => String(n).replace(/\d/g, (d) => '〇一二三四五六七八九'[d]);
   const when = (d) => {
     const [y, m] = d.split('-').map(Number);
@@ -74,7 +74,7 @@ window.TEWATASHI_POST = (() => {
     return `<img class="art-cover" src="${esc(image.src)}" alt="" style="${at(image)}">`;
   };
   const articleHtml = (n) => `
-<p class="art-back"><a href="news.html">最近のてわたし</a></p>
+<p class="art-back"><a href="news.html">てわたし便り</a></p>
 <h1>${esc(n.title)}</h1>
 <p class="art-date">${day(n.date)}</p>
 ${coverHtml(n.image)}

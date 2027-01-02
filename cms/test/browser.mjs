@@ -391,7 +391,7 @@ try {
 
   // 書き出しを止めたままでも、公開した内容はすぐサイトに出る
   await exportNews(); files['js/cms-data.js'] = saved()
-  await button(b, '最近のてわたし').click(); await button(b, '＋ 記事を書く').click(); await title(b).fill('できたての記事')
+  await button(b, 'てわたし便り').click(); await button(b, '＋ 記事を書く').click(); await title(b).fill('できたての記事')
   await b.getByLabel('カバー写真を選ぶ').setInputFiles('../assets/images/photo-cooking.jpg'); await b.locator('.art-cover img').waitFor()
   await field(b).click(); await b.keyboard.type('すぐに読める文章。'); await publish(b)
   assert.doesNotMatch(files['js/cms-data.js'], /できたて/)
