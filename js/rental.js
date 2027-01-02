@@ -189,11 +189,15 @@ const RENT = (() => {
         const event = day.events?.[u.event];
         if (event) {
           // 押すと、トップと同じ紹介の窓が開く（js/home.js）
-          const link = el('button', 'ev-link', event.title);
-          link.type = 'button';
-          link.setAttribute('aria-haspopup', 'dialog');
-          link.dataset.day = picked;
-          link.dataset.n = u.event;
+          // ブラウザに古いファイルが残っていて窓が使えないときは、「開館日・イベント」の同じ紹介へ進む
+          const ready = Boolean(window.TEWATASHI_PAGE);
+          const link = el(ready ? 'button' : 'a', 'ev-link', event.title);
+          if (ready) {
+            link.type = 'button';
+            link.setAttribute('aria-haspopup', 'dialog');
+            link.dataset.day = picked;
+            link.dataset.n = u.event;
+          } else link.href = `calendar.html#event-${iso(picked)}-${u.event + 1}`;
           line.firstChild.append(el('br'), link);
           if (event.time && String(event.time) !== String(x)) line.firstChild.append(el('small', '', `イベントは${span(event.time)}`));
         }
