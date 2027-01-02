@@ -13,6 +13,6 @@ window.TEWATASHI_CMS = {
     {"id": "47af78d9eb80afc63494", "names": ["日本語リトミック(スマイルリトミック)"], "base": "", "tone": "", "person": "", "blocks": [{"type": "facts", "items": [["イベント時間", "①10:00〜10:40 ②10:50〜11:30"]]}, {"type": "text", "text": "音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。"}, {"type": "text", "text": "申し込みは、スマイルリトミックのInstagramからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}], "days": {}, "at": 1798867878}
   ],
   "notices": [
-    {"uid": "t680a73833b2efb8061c0@google.com", "day": "2027-01-09", "series": false, "held": true, "n": 99, "at": 1798887290}
+    {"uid": "t680a73833b2efb8061c0@google.com", "day": "2027-01-10", "series": false, "held": true, "n": 99, "at": 1798887341}
   ]
 };
