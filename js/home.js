@@ -1,4 +1,5 @@
-// トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、最近のてわたし。ページにないものは飛ばす
+// トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、最近のてわたし。ページにないものは飛ばす。
+// 「てわたしを借りる」では、イベントの紹介の窓だけを使う
 const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, ASK } = window.TEWATASHI_POST; // js/post.js
 
 // ---- 映像：見えているあいだだけ、音なしで流す。動きを減らす設定の人には自動で流さない
@@ -25,6 +26,7 @@ const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, A
 // ---- 最近のてわたし。管理画面で公開したもの（js/cms-data.js）を出す。まだないあいだは、js/data.js のもの
 const NEWS_MAX = 4; // 目次に並べる数。全部は news.html に並ぶ
 const showNews = () => {
+  if (!document.querySelector('#news-list')) return;
   const news = window.TEWATASHI_CMS?.news || window.TEWATASHI.news;
   document.querySelector('#news-list').innerHTML = news.slice(0, NEWS_MAX).map(newsRow).join('');
 };
@@ -40,6 +42,7 @@ const showShelf = () => {
   const WEEK = '日月火水木金土';
   const DAY = 864e5;
   const $ = (id) => document.getElementById(id);
+  const onlySheet = !$('next-label'); // 「てわたしを借りる」
 
   // 見ている人の場所に関係なく、日本時間で数える
   const now = new Date(Date.now() + 9 * 3600e3);
@@ -119,12 +122,12 @@ const showShelf = () => {
   const minute = hour * 60 + now.getUTCMinutes();
   const [opens, closes] = hoursOf(today);
   const openToday = isOpen(today) && minute < closes;
-  $('next-label').textContent = !openToday
+  if (!onlySheet) $('next-label').textContent = !openToday
     ? 'つぎに開くのは'
     : minute < opens
       ? '今日は開館日です'
       : 'いま、開いています';
-  $('next-open').textContent = !openToday
+  if (!onlySheet) $('next-open').textContent = !openToday
     ? nextOpen(today + (minute >= closes ? DAY : 0))
     : minute < opens
       ? `${clock(opens)}から`
@@ -253,8 +256,8 @@ ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(pos
 <p class="post-date">${fullLabel(x)}　<span class="nb">${esc(event.time)}</span></p>
 <h2 id="sheet-title">${esc(infoOf(event.title)?.title || event.title)}</h2>
 ${hallOf(x)}${postBody(x, n)}`);
-    // 記事ごとにアドレスを持たせて、そのまま送れるようにする
-    history.replaceState(history.state, '', `#event-${iso(x)}-${n + 1}`);
+    // 記事ごとにアドレスを持たせて、そのまま送れるようにする。「てわたしを借りる」の # は、画面の切り替えに使うので変えない
+    if (!onlySheet) history.replaceState(history.state, '', `#event-${iso(x)}-${n + 1}`);
   };
 
   // 管理画面（admin/）が、いま出ている内容を知るための入口。サイトでは使わない
@@ -330,6 +333,7 @@ ${hallOf(x)}${postBody(x, n)}`);
   };
   window.addEventListener('hashchange', openFromHash, { signal });
   openFromHash();
+  if (onlySheet) return;
 
   // ---- トップ：1か月の開館日。「てわたしを借りる」の空いている日と同じ本棚（js/month-shelf.js）
   const topMonth = () => {

@@ -48,10 +48,9 @@ window.TEWATASHI_MONTH = (() => {
     const last = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0);
     const blanks = (n) => grid.append(...Array.from({ length: n }, () => el('span', 'vac-blank')));
     grid.replaceChildren(...[...WEEK].map((w) => el('span', 'vac-week', w)));
-    // 今月は、もう終わった週を出さない
-    const start = Math.max(first, today - new Date(today).getUTCDay() * DAY);
-    blanks(new Date(start).getUTCDay());
-    for (let x = start; x <= last; x += DAY) {
+    // 終わった週も灰色で残す。月のあいだ、カレンダーの高さを変えないため
+    blanks(month.getUTCDay());
+    for (let x = first; x <= last; x += DAY) {
       const day = dayOf(x);
       const cell = el('button', `vac-day${day.library ? ' is-library' : ''}`);
       cell.type = 'button';

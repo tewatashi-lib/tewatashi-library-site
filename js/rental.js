@@ -150,7 +150,7 @@ const RENT = (() => {
     history.back();
   });
   window.addEventListener('popstate', () => {
-    if (popup.open && !history.state?.day) popup.close();
+    if (popup.open && !history.state?.day && !history.state?.sheet) popup.close();
   });
 
   const renderDetail = (detail = $('vacancy-detail')) => {
@@ -179,9 +179,26 @@ const RENT = (() => {
       if (right) line.append(el('b', '', right));
       return line;
     };
-    const times = [...(day.busy || []).map((x) => [x, 'busy']), ...(day.hold || []).map((x) => [x, 'hold'])]
+    // uses は予約を1件ずつ分けたもの。event は day.events の何番目か、personal は個人の予約
+    const uses = day.uses || (day.busy || []).map((time) => ({ time }));
+    const times = [...uses.map((u) => [u.time, 'busy', u]), ...(day.hold || []).map((x) => [x, 'hold', {}])]
       .sort((a, b) => a[0][0] - b[0][0])
-      .map(([x, kind]) => row(`is-${wholeDay(x) ? 'hold' : kind}`, wholeDay(x) ? '時間は確認中' : span(x), '', kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : '予約あり'));
+      .map(([x, kind, u]) => {
+        const state = kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : `予約あり${u.personal ? '（個人）' : ''}`;
+        const line = row(`is-${wholeDay(x) ? 'hold' : kind}`, wholeDay(x) ? '時間は確認中' : span(x), '', state);
+        const event = day.events?.[u.event];
+        if (event) {
+          // 押すと、トップと同じ紹介の窓が開く（js/home.js）
+          const link = el('button', 'ev-link', event.title);
+          link.type = 'button';
+          link.setAttribute('aria-haspopup', 'dialog');
+          link.dataset.day = picked;
+          link.dataset.n = u.event;
+          line.firstChild.append(el('br'), link);
+          if (event.time && String(event.time) !== String(x)) line.firstChild.append(el('small', '', `イベントは${span(event.time)}`));
+        }
+        return line;
+      });
     const yen = (n) => `${n.toLocaleString('ja-JP')}円`;
     const prices = day.closed
       ? [row('', '図書館が臨時でお休みの日です。借りられるかは、お問い合わせください。')]

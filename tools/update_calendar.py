@@ -39,6 +39,7 @@ _T = r"(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分)?)"
 OPENLY = re.compile(r"^[ \t・]*公開[ \t]*:[ \t]*(.*)$", re.M)  # 「公開：する」。ほかの言葉なら、公開しない
 STATUS = re.compile(r"^[ \t・]*空き[ \t]*:[ \t]*(.*)$", re.M)
 TODAY = re.compile(r"^[ \t・]*この日のお知らせ[ \t]*[:：][ \t]*(.*)$", re.M)
+PERSONAL = re.compile(r"個人\s*(?:貸切|貸し切り|貸出|貸し出し|予約|利用)")  # 「予約あり（個人）」と出す。名前は出さない
 NAMELESS = re.compile(r"\s*(?:個人)?(?:貸切|貸し切り|貸出|仮予約)\s*")  # 会の名前ではないので、「公開：する」でも出さない
 LABELED = re.compile(rf"^[ \t・]*(イベント時間|貸出時間)[ \t:]*{_T}\s*(?:[-〜~ー–]|から)\s*{_T}.*$", re.M)
 
@@ -264,7 +265,8 @@ def build(ics, today, known=()):
             if group:
                 day[key] = merge(used(e) for e in group)
         shown = []
-        for e in rentals:
+        named = {}  # 予約の順番 → day["events"] の何番目か
+        for n, e in enumerate(rentals):
             title = None if e["public"] is False else public_title(e["title"], is_event(e))
             usual = (hours or closed) and title and any(k in same_name(title) for k in known)
             if not title or not (is_event(e) or usual):
@@ -290,8 +292,22 @@ def build(ics, today, known=()):
             if note:
                 event["note"] = note
             shown.append(event)
+            named[n] = len(shown) - 1
         if shown:
             day["events"] = shown
+        # 「てわたしを借りる」で、予約を1件ずつ見せるため。名前を出せない予約は、時間だけにする
+        uses = []
+        for n, e in enumerate(rentals):
+            if HOLD.search(e["title"]):
+                continue
+            use = {"time": used(e)}
+            if n in named:
+                use["event"] = named[n]
+            elif PERSONAL.search(unicodedata.normalize("NFKC", e["title"])):
+                use["personal"] = True
+            uses.append(use)
+        if any(len(u) > 1 for u in uses):
+            day["uses"] = sorted(uses, key=lambda u: u["time"])
         days[d.isoformat()] = day
     if not any("open" in d for d in days.values()):
         raise SystemExit("開館日が1日も見つかりません。カレンダーの書き方が変わっていないか確認してください")
