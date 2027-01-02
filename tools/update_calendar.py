@@ -40,6 +40,7 @@ OPENLY = re.compile(r"^[ \t・]*公開[ \t]*:[ \t]*(.*)$", re.M)  # 「公開：
 STATUS = re.compile(r"^[ \t・]*空き[ \t]*:[ \t]*(.*)$", re.M)
 TODAY = re.compile(r"^[ \t・]*この日のお知らせ[ \t]*[:：][ \t]*(.*)$", re.M)
 PERSONAL = re.compile(r"個人\s*(?:貸切|貸し切り|貸出|貸し出し|予約|利用)")  # 「予約あり（個人）」と出す。名前は出さない
+LESSON = re.compile(r"^[ \t・]*お教室[ \t]*:[ \t]*(はい|いいえ)[ \t]*$", re.M)  # 「お教室：はい」なら、「予約あり（お教室）」と出す
 NAMELESS = re.compile(r"\s*(?:個人)?(?:貸切|貸し切り|貸出|仮予約)\s*")  # 会の名前ではないので、「公開：する」でも出さない
 LABELED = re.compile(rf"^[ \t・]*(イベント時間|貸出時間)[ \t:]*{_T}\s*(?:[-〜~ー–]|から)\s*{_T}.*$", re.M)
 
@@ -81,8 +82,10 @@ def read_note(note):
     """「説明」欄を、サイトの設定になる行と、紹介文に分ける。設定の行は、紹介文にも、つぎの回にも残さない"""
     flat = unicodedata.normalize("NFKC", note)
     openly = OPENLY.search(flat)
-    out = {"times": labeled_times(note), "public": None, "status": None, "today": ""}
-    settings = [LABELED]
+    out = {"times": labeled_times(note), "public": None, "status": None, "today": "", "lesson": False}
+    settings = [LABELED, LESSON]
+    lesson = LESSON.search(flat)
+    out["lesson"] = bool(lesson) and lesson.group(1) == "はい"
     if openly:  # 新しい書き方のとき
         settings += [OPENLY, STATUS, TODAY]
         out["public"] = bool(re.fullmatch(r"する|はい|ok|可", openly.group(1).strip(), re.I))
@@ -303,6 +306,8 @@ def build(ics, today, known=()):
             use = {"time": used(e)}
             if n in named:
                 use["event"] = named[n]
+            if e["lesson"]:
+                use["lesson"] = True
             elif PERSONAL.search(unicodedata.normalize("NFKC", e["title"])):
                 use["personal"] = True
             uses.append(use)

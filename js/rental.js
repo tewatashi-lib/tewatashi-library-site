@@ -184,7 +184,7 @@ const RENT = (() => {
     const times = [...uses.map((u) => [u.time, 'busy', u]), ...(day.hold || []).map((x) => [x, 'hold', {}])]
       .sort((a, b) => a[0][0] - b[0][0])
       .map(([x, kind, u]) => {
-        const state = kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : `予約あり${u.personal ? '（個人）' : ''}`;
+        const state = kind === 'hold' ? '仮予約' : wholeDay(x) ? '予定あり' : `予約あり${u.personal ? '（個人）' : u.lesson ? '（お教室）' : ''}`;
         const line = row(`is-${wholeDay(x) ? 'hold' : kind}`, wholeDay(x) ? '時間は確認中' : span(x), '', state);
         const event = day.events?.[u.event];
         if (event) {

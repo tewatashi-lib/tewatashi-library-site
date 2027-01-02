@@ -208,6 +208,14 @@ test('カレンダーの説明：管理画面が書いたものを、サイト�
     const twice = `公開：する\nイベント時間：${line}\n貸出時間：9:50〜11:50\n\n文章`
     same(twice); assert.deepEqual(read(twice).times, { イベント時間: [600, 690], 貸出時間: [590, 710] }); assert.match(read(twice).note, /イベント時間/)
   }
+  // 「お教室：はい／いいえ」は設定の行。紹介文には出さず、管理画面で直しても残す。ほかの言葉なら、紹介文のまま
+  for (const [line, lesson] of [['お教室：はい', true], ['お教室: はい', true], ['お教室：いいえ', false]]) {
+    const text = `公開：する\n${line}\n\n文章`
+    same(text); assert.equal(read(text).lesson, lesson); assert.equal(read(text).note, '文章')
+    assert.match(descriptionOf(readDescription(text), { status: '満席', today: '', body: '直した文章' }), /^お教室[:：] ?(?:はい|いいえ)$/m)
+  }
+  same('お教室：はい'); assert.equal(read('お教室：はい').lesson, true)
+  same('公開：する\n\nお教室：ピアノ'); assert.equal(read('お教室：ピアノ').note, 'お教室：ピアノ')
   assert.equal(readDescription(HTML).body, '■持ちもの\n\n・本\n・くわしく：https://example.com/?a=1&b=2')
 
   // ミューズの文章を管理画面で開いて、そのまま書いても、中身が変わらない
