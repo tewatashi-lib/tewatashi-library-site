@@ -295,7 +295,7 @@ try {
   await theDay(b).scrollIntoViewIfNeeded(); await b.waitForTimeout(300); await shot(b, 'pc-9-day')
   await button(b, 'プレビュー').click(); await b.locator('.ad-preview h3.post-big').waitFor(); await b.locator('.ad-preview figure img').waitFor(); await button(b, '編集に戻る').click()
   await field(b).locator('p').first().click(); await said(b, '「この会の紹介」に足す'); await b.keyboard.press('End'); await b.keyboard.type('書き足しました。')
-  await button(b, '絵と色を変える').click(); await button(b, '赤').click(); for (const name of ['yoga', 'music', 'heart']) { await button(b, name).click(); await b.locator(`.post-cover img[src*=person-${name}]`).evaluate((e) => e.decode()) } await shot(b, 'pc-5-new'); await button(b, 'tea-time').click(); await b.waitForTimeout(400); await shot(b, 'pc-5-pick'); await button(b, '決める').click()
+  await button(b, '絵と色を変える').click(); await button(b, '赤').click(); for (const name of ['yoga', 'music', 'heart', 'laptop', 'market', 'rainbow', 'ball', 'flowers']) { await button(b, name).click(); await b.locator(`.post-cover img[src*=person-${name}]`).evaluate((e) => e.decode()) } await shot(b, 'pc-5-new'); await button(b, 'tea-time').click(); await b.waitForTimeout(400); await shot(b, 'pc-5-pick'); await button(b, '決める').click()
   await button(b, '主催者のInstagram').click(); await b.getByLabel('ボタンの文字').fill('申し込む'); await button(b, '決める').click()
   await b.waitForTimeout(200); await shot(b, 'pc-7-event')
   await save(b); await said(b, '下書きに保存しました')
