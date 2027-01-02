@@ -1,13 +1,16 @@
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { allow, prepare } from './calendar'
-import { readVersions, samePlace, saveItem, startShare, stopShare } from './cms'
+import { carryItem, messageOf, noteLetter, readVersions, samePlace, saveItem, startShare, stopShare } from './cms'
 import { cleanBlocks, editorBlocks, EVENT_MAX, eventDraftOf, eventId, eventStart, leadOf, numberPhotos, parseBody, photoFile, safeUrl, secondsOf, siteBlocks, siteItem } from './content'
 import { isSeen, savedOf, seenOf } from './description'
 import Dialog from './Dialog'
-import { Act, Badge, EditBar, PersonPicker, Preview, useSmall, Zone } from './parts'
+import { keepLetter } from './LetterDialog'
+import { planLetter, span } from './letter'
+import MoveDialog from './MoveDialog'
+import { Act, Badge, EditBar, OldText, PersonPicker, Preview, useSmall, Zone } from './parts'
 import PlaceDialog from './PlaceDialog'
 import { minutesOf, noticesOf, placeOfEvent, timeOf } from './plans'
-import { forget, lower, raising, resume, same, setDraft, toDraft } from './stage'
+import { forget, letterOfPlan, lower, move, raising, resume, same, setDraft, toDraft } from './stage'
 import Share, { SharedLinks, useShares } from './Share'
 import useDoc from './useDoc'
 
@@ -31,7 +34,8 @@ const newsOf = (n) => (n?.moved ? `カレンダーで、${n.moved} に変わり�
 
 // これからのイベントの一覧。サイトの「開館日・イベント」のページを裏で開き、いま出ている内容をそのまま聞く
 // fresh は、カレンダーを読みこんだ回数。want は、作ったり直したりしたばかりの会で、一覧に出てきたら開く
-export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh, updating, say, fresh, want, onMade }) {
+// peek は、便りのボタンで開く予定 { key, day, from }。サイトで開くのと同じ窓を、いまの内容で見せる
+export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh, updating, say, fresh, want, onMade, peek, onPeeked }) {
   const frame = useRef(null)
   const [page, setPage] = useState('')
   const [error, setError] = useState('')
@@ -57,7 +61,7 @@ export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh
     const win = frame.current?.contentWindow, site = win?.TEWATASHI_PAGE
     if (!site) return setError('予定を読めませんでした。開き直してください。')
     nameKey.current = site.sameName
-    const eventOf = (x, n) => ({ ...site.eventOf(x, n), sameName: site.sameName })
+    const eventOf = (x, n) => ({ ...site.eventOf(x, n), sameName: site.sameName, baseOf: site.baseOf })
     const found = [...win.document.querySelectorAll('#event-list .ev-open')].map((b) => eventOf(Number(b.dataset.day), Number(b.dataset.n)))
     // 日にちが過ぎた下書きと、ずっと先の下書き
     const rest = notices.filter((n) => !found.some((e) => e.notice?.id === n.id)).map((n) => site.placeOfNotice(n.id)).filter(Boolean).map(({ x, n }) => eventOf(x, n))
@@ -66,7 +70,7 @@ export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh
   const ready = () => { read(); frame.current.contentWindow.TEWATASHI_CALENDAR_LIVE?.then((changed) => changed && read()) }
 
   const rows = (events || []).map((e) => { const item = itemFor(items, e, e.sameName); return { e, item, state: stateOf(e, item) } })
-  const around = { calendar, rows: rows.map(({ e }) => ({ id: e.notice?.id, day: e.day, name: e.name, heading: e.heading, minutes: e.minutes, state: e.state, held: e.notice?.held, note: e.calendar.note })) }
+  const around = { calendar, rows: rows.map(({ e }) => ({ id: e.notice?.id, uid: e.uid, day: e.day, name: e.name, heading: e.heading, minutes: e.minutes, state: e.state, held: e.notice?.held, note: e.calendar.note })) }
   const open = (e, item) => onOpen(e, e.sameName, item, around)
   // 作ったばかりの会を開く。紹介の保存が、まだ届いていなければ待つ
   useEffect(() => {
@@ -95,7 +99,7 @@ export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh
         <div className="ad-heads">{refresh && <button type="button" disabled={updating} onClick={refresh}>{updating ? '読みこみ中…' : 'カレンダーを読みこむ'}</button>}<button type="button" className="ad-go" disabled={!events} onClick={() => setAdding(true)}>＋ 会を足す</button></div></div>
       <div className="ad-filter"><input type="search" aria-label="会の名前で検索" placeholder="会の名前で検索" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="ad-seg" role="group" aria-label="会の状態">{FILTERS.map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}</div></div>
-      <p className="ad-hint is-lead">新しい会は「＋ 会を足す」で、先に下書きを作れます。<span className="nb">サイトに出ている会の日にち・時間・名前は、</span><a href="https://calendar.google.com/" target="_blank" rel="noopener">Googleカレンダー</a>で直します。<span className="nb">サイトから下げるときは、</span><span className="nb">会を開いて「下書きに戻す」か「中止する」を押します。</span></p>
+      <p className="ad-hint is-lead">新しい会は「＋ 会を足す」で、先に下書きを作れます。<span className="nb">サイトに出ている会は、</span><span className="nb">開くと「日にち・時間・名前を直す」</span><span className="nb">「下書きに戻す」「中止する」を押せます。</span></p>
       {error && <p className="ad-warn" role="alert">{error}</p>}
       {!events && !error && <p role="status">予定を読んでいます。</p>}
       {shown.length > 0 && <ul className="ad-list is-events">
@@ -113,6 +117,10 @@ export function EventHome({ items, live, plans, hidden, onOpen, onCount, refresh
       {events && !shown.length && <p className="ad-hint">{rows.length ? 'あてはまるイベントはありません。' : 'これからのイベントはありません。「＋ 会を足す」で作るか、Googleカレンダーに予定を入れると出ます。'}</p>}
       {events && <SharedLinks kind="event" say={say} known={(s) => rows.some(({ e }) => samePlace(s, { key: e.key, day: e.day, title: e.heading }))} />}
     </main>
+    {peek && html && <Dialog title="ボタンを押すと、開く窓です" wide onCancel={onPeeked}>
+      <iframe className="ad-peek" title="予定の窓" srcDoc={html} onLoad={(e) => { const win = e.currentTarget.contentWindow; win.TEWATASHI_PAGE?.open(peek.from || peek.day, peek.key); win.document.getElementById('event-sheet')?.addEventListener('close', onPeeked) }} />
+      <button type="button" className="ad-wide ad-go" onClick={onPeeked}>便りにもどる</button>
+    </Dialog>}
     {adding && <PlaceDialog around={around} names={[...new Set(rows.map(({ e }) => e.name))]} hintOf={hintOf} onSave={add} onCancel={() => setAdding(false)} />}
   </>
 }
@@ -129,12 +137,10 @@ const stageWords = (stage, reloads) => {
   return stage === 'draft' ? { ...same, go: '公開する', ask: 'サイトに公開しますか？', done: `公開しました。${soon}` } : { ...same, go: '開催に戻す', ask: '中止をやめて、開催に戻しますか？', done: `開催に戻しました。${soon}` }
 }
 const dayOf = (date) => date.split('（')[0]
+const CANCELLED = ['中止にしました。サイトに「中止になりました」と出ています', '中止にしました。サイトには出ていません']
 const LEFT = '（カレンダーで直されていた予定は、そのまま残しました）'
 // 作ったり直したりした会を、一覧から見つけるためのもの
 const wantOf = (id, form, item) => ({ id, day: form.day, name: form.name, minutes: String([minutesOf(form.from), minutesOf(form.to)]), held: form.held, item })
-
-// カレンダーにいま入っている内容。コピーできるように見せる
-const OldText = ({ date, now }) => <div><p><b>{date}の、いまのカレンダー</b></p><textarea className="ad-old" readOnly aria-label={`${date}のカレンダー`} value={[`空き：${now.status || 'あり'}`, now.today && `この日のお知らせ：${now.today}`, now.body && `\n${now.body}`].filter(Boolean).join('\n')} onFocus={(e) => e.target.select()} /></div>
 
 // サイトから下げる前の確認。kind は 'draft'（下書きに戻す）か 'cancelled'（中止する）
 function LowerDialog({ event, kind, dirty, linked, later, onGo, onCancel }) {
@@ -147,7 +153,7 @@ function LowerDialog({ event, kind, dirty, linked, later, onGo, onCancel }) {
     {event.day === today() && <p className="ad-warn">今日の会です。もう、向かっている人がいるかもしれません。</p>}
     {draft && seats && <p className="ad-warn">「{seats}」の会です。申し込んだ人がいるなら、「中止する」のほうが伝わります。</p>}
     {later.length > 0 && pick('どの日', all, setAll, ['この日だけ', `この日から先の全部（${later.length + 1}日）`])}
-    {all && <p className="ad-hint"><b>{[event, ...later].map((o) => dayOf(o.date)).join('、')}</b> が下がります。これよりあとにカレンダーへ入れた日は、下がりません。</p>}
+    {all && <p className="ad-hint"><b>{[event, ...later].map((o) => dayOf(o.date)).join('、')}</b> が下がります。{later.some((o) => o.uid === event.uid) ? '4か月より先の日と、' : ''}これよりあとにカレンダーへ入れた日は、下がりません。</p>}
     {draft ? pick('場所', free, setFree, ['おさえたまま', '場所もあける']) : pick('サイトでの出し方', quiet, setQuiet, ['「中止」と出す', '何も出さない'])}
     <p className="ad-after">{draft ? `サイトから、すぐに消えます。${free ? '「てわたしを借りる」では、空きになります。' : '「てわたしを借りる」には、名前なしの「予約あり」と出ます。'}内容はここに全部残り、いつでも公開できます。` : `${quiet ? 'サイトから、すぐに消えます。' : 'その日が過ぎるまで、サイトに「中止になりました」と出ます。'}Googleカレンダーの予定は消えて、場所があきます。まちがえても、「開催に戻す」で戻せます。`}{dirty && '書きかけは、下書きに保存します。'}{linked && (draft ? '確認用のリンクは、そのまま見られます。' : '確認用のリンクは止まります。')}</p>
     <p className="ad-hint">まちがえて出したお客さんの名前などは、これだけでは消えません。サイトの記録に残ります。</p>
@@ -157,10 +163,12 @@ function LowerDialog({ event, kind, dirty, linked, later, onGo, onCancel }) {
   </Dialog>
 }
 
-export function EventEditor({ event, sameName, item, published, plans, around, adopt, others, reloads, onAdopt, onBack, onDone, onDirty, say }) {
-  const both = event.managed
+export function EventEditor({ event, sameName, item, published, lives, news, plans, around, adopt, others, reloads, onAdopt, onBack, onDone, onDirty, say }) {
+  const both = event.managed, post = window.TEWATASHI_POST
   const stage = event.state // '' はサイトに出ている会。'draft' は下書き、'cancelled' は中止
   const [plan, setPlan] = useState(() => (event.notice ? plans.find((p) => p.id === event.notice.id) : null))
+  const [tried, setTried] = useState(null) // この画面で、日にち・時間・名前を直す途中で止まった仕事 { asked, plans }
+  const records = tried ? [...tried.plans, ...plans.filter((p) => !tried.plans.some((t) => t.id === p.id))] : plans
   const half = stage === 'draft' && Boolean(plan) && Boolean(JSON.parse(plan.viewJson).half) // 公開の途中で止まった会
   const made = stage === 'draft' && Boolean(event.notice.made) && !event.notice.asked && !half // 管理画面で作って、まだ一度も出していない会
   // おさえてあると思っている日時。おさえていなければ undefined
@@ -184,16 +192,28 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
     const days = JSON.parse(item.daysJson), seen = days[event.day]?.seen
     // 下げるときに、カレンダーのほうが新しかったもの。書きかけを残したあとの時刻では、くらべられない
     const newer = stage === 'draft' && plan && JSON.parse(plan.viewJson).ahead && seen && !isSeen({ ...event.calendar, body: event.calendar.note }, seen)
-    if (event.first && (newer || secondsOf(item.updatedAt) <= event.edited)) {
+    // 出していない直しがなければ、公開した時刻でくらべる。日にちを動かしたときに、下書きの時刻だけが新しくなるため
+    const plain = item.live && !item.changed && secondsOf(published?.publishedAt) <= event.edited
+    if (event.first && (newer || plain || secondsOf(item.updatedAt) <= event.edited)) {
       const { note } = seenOf(event.calendar)
       // 文章は前のままで、空きだけが変わったときや、ほかの日を下げて説明を写したときは、まだ出していない下書きの紹介を残す
       const mine = (!item.live || item.changed) && (event.post.own || Object.values(days).some((d) => d.seen?.note === note))
       // サイトに出ていない紹介は、下書きの写真・動画・太字を残して、直された段落だけを取りこむ
       const draft = siteBlocks(parseBody(item.bodyJson)), taken = !mine && !event.post.own && event.calendar.note && draft.length ? window.TEWATASHI_POST.keepMerge(draft, JSON.parse(item.buttonsJson), event.calendar.note) : null
       const post = taken ? { ...event.post, ...taken, written: true } : event.post, now = eventStart({ ...event, post }, sameName)
-      return { ...now, post, fresh: true, ...(mine && { blocks: parseBody(item.bodyJson) }), form: { ...now.form, ...(mine && { buttons: JSON.parse(item.buttonsJson) }), names, base: item.base, tone: item.tone, person: item.person, photoSeq: item.photoSeq, days: { ...days, ...now.form.days } } }
+      return { ...now, post, fresh: true, ...(mine && { blocks: parseBody(item.bodyJson) }), form: { ...now.form, ...(mine && { buttons: JSON.parse(item.buttonsJson) }), names, base: item.base, tone: item.tone, person: item.person, photoSeq: item.photoSeq, days: daysNow(days, now.form.days) } }
     }
     return { form: { title: item.title, names, base: item.base, tone: item.tone, person: item.person, buttons: JSON.parse(item.buttonsJson), days, photoSeq: item.photoSeq }, blocks: parseBody(item.bodyJson) }
+  }
+  // この日だけの「空き」とお知らせ。カレンダーが直されていない日は、下書きのまま。直された日は、カレンダーのほう（写真は残す）
+  function daysNow(mine, now) {
+    const out = { ...mine }
+    ;[event, ...event.others].filter((e) => e.first).forEach(({ day, calendar: c }) => {
+      const d = mine[day]
+      if (d?.seen && isSeen({ ...c, body: c.note }, d.seen)) return
+      if (now[day]) out[day] = now[day]; else if (d) out[day] = { status: '', blocks: (d.blocks || []).filter((b) => b.type === 'photo') }
+    })
+    return { ...now, ...out }
   }
   // 確認用のリンクに入れる、この日の内容
   const place = { key: event.key, day: event.day, time: event.time.slice(0, 60), title: event.heading.slice(0, 200), auto: `${event.tone}:${event.person}` }
@@ -207,13 +227,13 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
   const shares = useShares(doc.original?.id)
   const unsaved = Boolean(start.fresh) && (doc.original?.revision || 0) === firstRevision // カレンダーのほうが新しく、下書きにはまだ入っていない
   const [conflict, setConflict] = useState(null) // ここで見ていた内容と、カレンダーがちがう予定
+  const raised = useRef(null) // 開催に戻したときの記録
   const [warnings, setWarnings] = useState(null) // 公開する日の、お休みや時間の重なり
   const force = useRef(new Set()) // わかったうえで進めると決めたもの
   // カレンダーに書く準備。ミューズなどが先に直していたら、上書きせずに見せる
   const live = published && siteItem(published), known = (day, seen) => [seen, ...(live ? [seenOf(savedOf(live, day))] : [])]
   async function toCalendar(form, blocks) {
     const check = same(stage ? plan : null)
-    const post = window.TEWATASHI_POST
     const theDay = form.days[event.day] || {}
     const next = { status: (theDay.status || '').trim(), today: post.oneLine(siteBlocks(cleanBlocks(theDay.blocks))), body: post.writeNote(siteBlocks(numberPhotos(cleanBlocks(blocks), form.photoSeq).blocks), form.buttons.map((b) => ({ label: b.label.trim(), url: safeUrl(b.url) }))) }
     // 前からの書き方の予定は、カレンダーの説明を変えない
@@ -222,6 +242,7 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
     if (ready.warnings.length && !force.current.has('warnings')) { setWarnings(ready.warnings); return null }
     if (both && ready.conflicts.length && !force.current.has('conflict')) { setConflict(ready.conflicts); return null }
     const up = stage && raising(plan, both ? { status: next.status, today: next.today, note: next.body || event.calendar.note } : {}, setPlan)
+    raised.current = up || null
     // ほかの日の「空き」とお知らせは、カレンダーのいまの内容に合わせる
     const days = { ...form.days }
     ready.live.forEach(({ day, status, today }) => {
@@ -232,7 +253,7 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
   }
   const goOn = async (kind) => {
     setConflict(null); setWarnings(null); force.current.add(kind)
-    if (await doc.save('publish')) onDone(words.done, { reload: words.reload })
+    if (await doc.save('publish')) finish(words.done, { reload: words.reload })
   }
   const stopHere = () => { setConflict(null); setWarnings(null); force.current.clear() }
   // ---- サイトから下げる
@@ -240,20 +261,120 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
   // 「この日から先の全部」は、同じ名前の会だけ。紹介がいっしょでも、名前のちがう会は下げない
   const later = event.others.filter((o) => o.day > event.day && sameName(o.name) === sameName(event.name))
   const [ahead, setAhead] = useState(null) // { how, all, list } 下げる前に見せる、先に直されていたカレンダー
+  // くり返しの会の1回だけを動かして、サイトの読みこみが、まだ前の日のまま
+  const unread = (t) => Object.entries(around.calendar).some(([day, d]) => day !== t.day && (d.events || []).some((e) => t.uid && e.uid === t.uid && e.series && (e.from || day) === (t.from || t.day)))
   const goDown = (how, all, sure) => doc.run(async () => {
     setAsking(''); setAhead(null)
     const targets = [event, ...(all ? later : [])], rest = event.others.filter((o) => !targets.includes(o))
+    if (targets.some(unread)) throw new Error('日にちを動かしたばかりで、サイトの読みこみが、まだ終わっていません。いま下げると、前の日にこの会が残ってしまいます。まだ何も変えていません。1〜2分待ってから、一覧の「カレンダーを読みこむ」を押して、開き直してください。')
     const seen = targets.map((t) => ({ ...t, known: [...known(t.day, seenOf(t.calendar)), ...(t === event && doc.form.seen ? [doc.form.seen] : [])] }))
     const agree = (list) => { if (!sure) setAhead({ how, all, list }); return sure }
-    if (!(await lower(seen, rest, how, plans, async () => !doc.dirty || doc.save('save'), agree))) return false
+    const told = how.state === 'cancelled' ? tell('cancel', targets, { place: how.quiet ? null : { key: event.key, day: event.day } }) : null
+    const ids = await lower(seen, rest, how, plans, async () => !doc.dirty || doc.save('save'), agree, told?.planned.record)
+    if (!ids) return false
+    if (told) told.ids = ids
     // ほかの日が出ていなければ、紹介もサイトから下げる。書いた内容は、下書きに残る
     const clean = rest.length || event.twin || !item?.live || await doc.save('unpublish')
     const links = how.state === 'cancelled' ? await stopLinks(targets.map((t) => ({ key: t.key, day: t.day, title: t.heading || t.name }))) : ''
-    onDone(`${how.state === 'draft' ? '下書きに戻しました。サイトには出ていません' : how.quiet ? '中止にしました。サイトには出ていません' : '中止にしました。その日が過ぎるまで、サイトに出ます'}${clean ? '' : '（紹介の片づけは、終わっていません）'}${links}`, { reload: true })
+    await over(`${how.state === 'draft' ? '下書きに戻しました。サイトには出ていません' : how.quiet ? CANCELLED[1] : CANCELLED[0]}${clean ? '' : '（紹介の片づけは、終わっていません）'}${links}`, { reload: true }, told)
     return true
   })
-  // early は、先にしておくGoogleの確認。押した直後でないと、止められる
-  const settle = (work, message, reload, early) => { const pass = early?.(); pass?.catch(() => {}); return doc.run(async () => { setAsking(''); await pass; if (doc.dirty && !(await doc.save('save'))) return false; const more = await work(); onDone(message + (more || ''), { reload }); return true }) }
+  // ---- てわたし便りで知らせる（letter.js）。会を直す前に文を決めて、うまくいったあとに下書きを作る。直せなかったときは、作らない
+  //   kind    'move' | 'cancel' | 'back'。targets は、変わる日。more は { place, now, renamed, days }
+  const tell = (kind, targets, { place: to, days, ...more }) => ({
+    kind, place: to,
+    planned: planLetter({ kind, name: event.heading, days: days || targets.map((t) => ({ day: t.day, minutes: t.minutes })), ...more }, to, letterOfPlan(records, event), news, today()),
+    ids: [], // 記録を残した plans の番号。あとから入れる
+  })
+  // 仕事が終わって、一覧へもどる。便りのことがあれば、下書きを作ってから、窓を出す
+  const over = async (message, more, told, warnings = []) => {
+    if (!told) return onDone(message, more)
+    const { item: saved, told: said, unsaved } = await keepLetter(told.planned)
+    if (!told.planned.fresh) return onDone(message + said, more)
+    const seats = event.dates[event.day]?.status
+    const ids = told.ids.length ? told.ids : plans.filter((p) => p.uid === event.uid && (!p.series || p.day === event.day)).map((p) => p.id)
+    return onDone('', { ...more, letter: { ...told, ids, item: saved, unsaved, done: message, warnings: [...warnings, ...(seats ? [`「${seats}」の会です。申し込んだ人には、便りとは別に、直接の連絡もお願いします。`] : []), ...(event.day === today() ? ['今日の会です。便りだけでは、間に合わないかもしれません。申し込んだ人には、直接の連絡もお願いします。'] : [])] } })
+  }
+  // 公開できたあと。中止のお知らせを出していた会なら、開催することも知らせるかを聞く。中止から下書きにして、公開したときも同じ
+  const finish = async (message, more) => {
+    const up = raised.current?.now()
+    if (!stage || !up) return onDone(message, more)
+    const told = tell('back', [event], { place: { key: post.linkKey(up.uid), day: event.day }, days: [{ day: plan.day, minutes: event.minutes }], now: { day: event.day, minutes: event.minutes } }), { fresh, drop, kept } = told.planned
+    return fresh || drop || kept ? over(message, more, await noted({ ...told, ids: [plan.id] })) : onDone(message, more)
+  }
+  const noted = async (told) => { await noteLetter(told.ids, told.planned.record).catch(() => {}); return told }
+  // early は、先にしておくGoogleの確認。押した直後でないと、止められる。told は、便りのこと
+  const settle = (work, message, reload, early, told) => { const pass = early?.(); pass?.catch(() => {}); return doc.run(async () => { setAsking(''); await pass; if (doc.dirty && !(await doc.save('save'))) return false; const more = await work(); await over(message + (more || ''), { reload }, told && await noted(told())); return true }) }
+  // ---- サイトに出ている会の、日にち・時間・名前を直す。サイトとGoogleカレンダーの両方が変わる
+  const asked = tried?.asked || (event.notice?.stuck === 'live' ? JSON.parse(plan.viewJson).move : null) // 前に、途中で止まった仕事
+  const canMove = !stage && (!event.notice?.stuck || Boolean(asked))
+  const mineToo = (name) => sameName(name) === sameName(event.name) || Boolean(doc.original?.names.includes(sameName(name)))
+  // 直した先の名前に、もうある紹介。なければ undefined
+  const takenBy = (name) => {
+    if (mineToo(name)) return undefined
+    const target = nextItem(name), shown = lives.find((l) => l.id === target?.id)
+    // 下書きや中止の会の紹介は、外に出さない
+    const note = around.rows.find((r) => !r.state && r.note && sameName(r.name) === sameName(name))?.note || (shown ? savedOf(siteItem(shown), event.day).note : '')
+    return target || note ? { item: target, note, hidden: !shown && !note } : undefined
+  }
+  const moveHint = (name) => (takenBy(name)?.hidden ? 'この名前には、まだ出していない紹介の下書きがあります。サイトには、いまの文章がそのまま出ます。絵・色・写真は、自動のものになります。'
+    : takenBy(name) ? 'この名前には、もう紹介があります。直すと、そちらが出ます。いまの紹介は、前の名前のまま残ります。'
+    : `紹介・絵・写真は、そのままついてきます。紹介の文章の中に書いた名前は、変わりません。${doc.original && !published && event.base && event.baseOf(name) !== event.base ? '絵と色は、紹介の下書きを公開するまで、自動で決まったものになります。' : ''}`)
+  // いまサイトに出ている文。カレンダーの説明が空のときや、管理画面のほうが新しいときも、直したあとに同じ文が出るようにする
+  const shownOf = (t) => {
+    // カレンダーのほうが新しい日は、いまのカレンダーの内容。inherit は、説明が空のときに引きついで出ている紹介
+    if (t.first) return { inherit: t.calendar.note }
+    const d = live?.days[t.day] || event.dates[t.day] || {}
+    return { status: ['満席', '残りわずか'].includes(d.status) ? d.status : '', today: post.oneLine(d.blocks || []), body: live ? savedOf(live, t.day).note : event.post.written ? post.writeNote(event.post.blocks, event.post.buttons) : t.calendar.note }
+  }
+  // js/event-data.js に書いてある、この日だけの「空き」やお知らせがある会
+  const onlyHere = !both && Boolean(event.base) && !published && Boolean(event.dates[event.day]?.status || event.dates[event.day]?.blocks?.length)
+  const setMove = async (next, { all, timed, left: stale }, agree) => {
+    const targets = (asked && asked.days.length > 1 ? [event, ...event.others.filter((o) => asked.days.some((day, i) => day === o.day && asked.uids[i] === o.uid))] : all ? [event, ...later] : [event]).sort((a, b) => a.day.localeCompare(b.day)), rest = event.others.filter((o) => !targets.includes(o))
+    const renamed = Boolean(next.name) && sameName(next.name) !== sameName(event.name), taken = renamed ? takenBy(next.name) : undefined, name = renamed && !taken && sameName(next.name)
+    const dayFor = (t) => (t === event && next.day) || t.day
+    // この日だけの「空き」・お知らせ・写真と、見ていたカレンダーの内容（seen）を、新しい日に写す。ほかの会の紹介（from）へ写すときは、seen はいらない
+    const copied = (days, from) => targets.reduce((out, t) => { const { seen, ...d } = (from || days)[t.day] || {}, to = dayFor(t), put = from || !seen ? d : { ...d, seen }; return Object.keys(put).length && !out[to] ? { ...out, [to]: put } : out }, days)
+    const fileDay = next.day && next.day !== event.day && onlyHere // js/event-data.js に書いてある、この日だけのお知らせ
+    let own = null // 直したあと、この会に出る紹介
+    const keep = async () => {
+      if (doc.dirty && !(await doc.save('save'))) throw new Error('書きかけを、下書きに保存できませんでした。まだ何も変えていません。もう一度押してください。')
+      try {
+        const now = doc.latest.current, take = (record) => { doc.take(record, { names: record.names, days: copied(doc.form.days) }); return record }
+        if (taken) own = taken.item && await carryItem(taken.item, ({ names, days }, isLive) => ({ names, days: copied(days, isLive ? JSON.parse(published?.daysJson || '{}') : doc.form.days) }))
+        else if (now) own = take(await carryItem(now, ({ names, days }) => ({ names: name && !names.includes(name) ? [...names, name] : names, days: copied(days) })))
+        else if (name ? event.base && event.baseOf(next.name) !== event.base : fileDay) {
+          // js/event-data.js の紹介は、名前と日にちで見つけている。同じ内容を、管理画面の紹介にしておく
+          const { form, blocks } = eventStart(event, sameName)
+          own = take(await saveItem(eventDraftOf({ ...form, names: name ? [...form.names, name] : form.names, days: copied(form.days) }, blocks, today()), null, 'publish', await eventId(key), 0, { days: [dayFor(event), event.day, ...event.others.map((o) => o.day)] }))
+        }
+      } catch (e) { throw new Error(`紹介を、新しい日にちや名前につなげられませんでした。まだ何も変えていません。もう一度押してください。（${messageOf(e)}）`) }
+      return true
+    }
+    let told = null
+    const letter = (ready) => {
+      if (!next.day && !next.time) return undefined
+      const [{ now, place: to, key }] = ready, before = letterOfPlan(records, event)
+      // 続きのときは、はじめに押したときの日時と名前を使う
+      const was = (asked?.day || asked?.time) && before?.kind === 'move' ? before : null
+      told = tell('move', targets, { days: was?.days, ...(was && { name: was.name }), renamed: next.name, now: { day: to.day, minutes: to.minutes }, place: { key, day: to.day, from: now.origin && now.origin !== to.day ? now.origin : '' } })
+      return told.planned.record
+    }
+    const done = await move(targets.map((t) => ({ ...t, name: t.name, known: [...known(t.day, seenOf(t.calendar)), ...(t === event && doc.form.seen ? [doc.form.seen] : [])], text: !t.managed || !t.first || renamed ? shownOf(t) : null })), rest, { ...next, ...(taken?.note && { body: taken.note }) }, records, { keep, agree, letter }).catch((e) => { if (e.plans) setTried({ asked: e.asked, plans: e.plans }); throw e })
+    if (!done) return
+    // ---- ここからは、会はもう直っている。片づけができなくても、先へ進む
+    let left = ''
+    try {
+      // 前の日の分を、下書きから消す。公開中のほうは、サイトの読みこみが終わるまで前の日にも出るので、つぎに公開するときに消える
+      // カレンダーのほうが新しいときは、さわらない。下書きのほうがあとに直したように見えて、前の文章にもどってしまう
+      if (next.day && next.day !== event.day && own && !taken && !event.twin && !start.fresh) own = await carryItem(own, ({ names, days }, isLive) => { const { [event.day]: old, ...others } = days; return { names, days: isLive ? days : others } })
+      if (own || doc.latest.current) for (const [i, t] of targets.entries()) {
+        for (const s of shares.filter((s) => samePlace(s, { key: t.key, day: t.day, title: t.heading || t.name }) || (t === event && movedFrom(s)))) await startShare(own || doc.latest.current, { ...s, day: done[i].day, ...(timed && done[i].minutes && { time: span(done[i].minutes) }), ...(next.name && { title: next.name }) }, s.token)
+      }
+    } catch { left = '（確認用のリンクか、前の日のお知らせは、前のままです）' }
+    if (told) told.ids = done.map((d) => d.id)
+    await over(`直しました。${reloads ? '1〜2分で、サイトに出ます' : '1時間ほどで、サイトに出ます'}${left}`, { reload: true }, told, stale.length ? [`紹介の文章の中に「${stale.join('」「')}」が残っています。紹介も直してください。`] : [])
+  }
   // ---- まだ一度も出していない会の、日にち・時間・名前を直す。名前を変えたら、紹介は新しい名前へ写す。前の名前の紹介（ほかの日で使っている）は、変えない
   const nextItem = (name) => (sameName(name) === sameName(event.name) ? null : others.find((i) => i.names.includes(sameName(name))))
   const nextNote = (name) => around.rows.find((r) => r.note && sameName(r.name) === sameName(name))?.note
@@ -292,17 +413,19 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
   }
   // [ボタンの文字, 仕事, 説明, 赤くするか]
   const gone = '元に戻せません。会の紹介は残ります。'
-  const left = stage && event.notice.stuck ? [[stage === 'draft' ? '下書きに戻す仕事を、終わらせる' : '中止の仕事を、終わらせる', () => settle(() => resume(plan), stage === 'draft' ? '下書きに戻しました。サイトには出ていません' : event.notice.quiet ? '中止にしました。サイトには出ていません' : '中止にしました。その日が過ぎるまで、サイトに出ます'), stage === 'draft' || event.notice.quiet ? 'カレンダーは、もう書きかえてあります。残りを片づけます。' : 'カレンダーは、もう書きかえてあります。サイトに「中止になりました」と出します。']] : []
-  const change = made && ['日にち・時間・名前を直す', () => setAsking('place'), event.notice.held ? 'おさえてある場所も、いっしょに動きます。' : '場所をおさえることもできます。']
+  const left = stage && event.notice.stuck ? [[stage === 'draft' ? '下書きに戻す仕事を、終わらせる' : '中止の仕事を、終わらせる', () => settle(() => resume(plan), stage === 'draft' ? '下書きに戻しました。サイトには出ていません' : CANCELLED[event.notice.quiet ? 1 : 0], false, null, stage === 'cancelled' && (() => ({ ...tell('cancel', [event], { place: event.notice.quiet ? null : { key: event.key, day: event.day } }), ids: [plan.id] }))), stage === 'draft' || event.notice.quiet ? 'カレンダーは、もう書きかえてあります。残りを片づけます。' : 'カレンダーは、もう書きかえてあります。サイトに「中止になりました」と出します。']] : []
+  const change = made ? ['日にち・時間・名前を直す', () => setAsking('place'), event.notice.held ? 'おさえてある場所も、いっしょに動きます。' : '場所をおさえることもできます。']
+    : canMove && ['日にち・時間・名前を直す', () => setAsking('move'), 'サイトとGoogleカレンダーの両方が、いっしょに変わります。']
   const downs = half ? [['下書きに戻す', () => setAsking('draft'), 'カレンダーに入った予定を、下書きに戻します。内容はこの画面に残ります。']] : stage === 'draft' ? [...left, ...(made ? [change] : []), ['この下書きを消す', () => setAsking('forget'), `この日の予定を、一覧から消します。${gone}`, true]]
     : stage === 'cancelled' ? [...left, ['下書きに戻す', () => settle(() => toDraft(plan), '下書きにしました。サイトには出ていません'), `${event.notice.quiet ? '' : 'サイトの中止の表示が消えます。'}内容はこの画面に残り、場所はあいたままです。`],
       ['この会を一覧から消す', () => setAsking('forget'), `${event.notice.quiet ? '' : 'サイトの中止の表示も消えます。'}${gone}`, true]]
-      : [['下書きに戻す', () => setAsking('draft'), 'サイトからすぐ消えます。内容はこの画面に残り、いつでも公開し直せます。'],
+      : asked ? [] : [['下書きに戻す', () => setAsking('draft'), 'サイトからすぐ消えます。内容はこの画面に残り、いつでも公開し直せます。'],
         ['中止する', () => setAsking('cancelled'), 'その日が過ぎるまで、サイトに「中止になりました」と出ます。あとで、開催に戻せます。', true]]
-  const standing = event.notice?.stuck ? `前の「${event.notice.stuck === 'draft' ? '下書きに戻す' : '中止する'}」が、途中で止まっています。${stage ? 'サイトには出ていません。' : 'もう一度押してください。'}`
+  const standing = event.notice?.stuck || tried ? `前の「${asked ? '日にち・時間・名前を直す' : event.notice.stuck === 'draft' ? '下書きに戻す' : '中止する'}」が、途中で止まっています。${stage ? 'サイトには出ていません。' : asked ? 'もう一度押すと、続きからできます。' : 'もう一度押してください。'}`
     : half ? '公開が、途中で止まっています。サイトには出ていません。もう一度「公開する」を押してください。' : stage === 'draft' ? `サイトには出ていません。${event.notice.lost ? '' : event.notice.held ? '場所はおさえてあります。' : '場所はおさえていません。'}`
       : stage === 'cancelled' ? (event.notice.quiet ? 'サイトには出ていません。場所はあいています。' : 'サイトに「中止になりました」と出ています。場所はあいています。') : ''
-  const news = half ? '' : newsOf(event.notice)
+  const state = tried ? 'stuck' : stateOf(event, item)
+  const changedBy = half ? '' : newsOf(event.notice)
   // ---- カレンダーで消されていた写真・動画・カード。サイトには残してある
   const [lost, setLost] = useState(() => (start.fresh && !doc.kept && start.post.kept) || [])
   const isLost = (b) => lost.some((k) => (k.type === 'image' ? b.type === 'photo' && photoFile(b.props.image) === k.src : k.type === 'video' ? b.type === 'video' && b.props.video === k.id : b.type === 'card' && b.props.url === k.url))
@@ -333,20 +456,21 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
   const [active, setActive] = useState('all') // 右の道具が、どちらの欄に足すか
   const [preview, setPreview] = useState(null)
   const dayName = `${dayOf(event.date)}だけ`
-  const extra = [...(stage && !(stage === 'cancelled' && !event.notice.quiet) ? [] : [['サイトでこの会を開く ↗', () => window.open(`../calendar.html#event-${event.day}-${event.key || event.n + 1}`, '_blank', 'noopener')]]), ...(small ? downs : []), ...(doc.original ? [['前の内容に戻す', showVersions, '前に公開した紹介から選びます。選んだだけでは、サイトは変わりません。']] : []), ...(!doc.original && others.length ? [['ほかの会の紹介を使う', () => setChoosing(true)]] : [])]
+  const extra = [...(stage && !(stage === 'cancelled' && !event.notice.quiet) ? [] : [['サイトでこの会を開く ↗', () => window.open(`../calendar.html#event-${event.day}-${event.key || event.n + 1}`, '_blank', 'noopener')]]), ...(small ? [...(change && !made ? [change] : []), ...downs] : []), ...(doc.original ? [['前の内容に戻す', showVersions, '前に公開した紹介から選びます。選んだだけでは、サイトは変わりません。']] : []), ...(!doc.original && others.length ? [['ほかの会の紹介を使う', () => setChoosing(true)]] : [])]
   const many = event.others.length > 0
   const other = both ? event.others.filter((o) => o.managed && o.calendar.note && o.calendar.note !== event.calendar.note) : [], differ = other.map((o) => o.date)
   return <>
     <div className="ad-stage"><div className={`sheet tone-${tone}`}>
       <div className="post-cover"><img className="person" src={`../assets/images/person-${person}.webp`} alt="" />{!preview && <button type="button" className="ad-pick" disabled={busy} onClick={() => setPicking(true)}>絵と色を変える</button>}</div>
       <article className="post">
-        {(standing || news) && !preview && <div className="ad-stand" role="status"><Badge status={STATES[stateOf(event, item)][1]} label={STATES[stateOf(event, item)][0]} /><p>{standing}{news && <b>{news}。{event.notice.asked && '出してよければ、「公開する」を押してください。'}{event.notice.past && (made ? '「日にち・時間・名前を直す」で、新しい日にすると、公開できます。' : event.notice.held ? 'Googleカレンダーで新しい日に動かすと、公開できます。' : 'もう一度開くときは、一覧の「＋ 会を足す」で、同じ名前の会を作ってください。紹介は引きつがれます。')}</b>}</p></div>}
-        <Zone name="fixed" title={made ? '日にち・時間・名前' : 'カレンダーから自動'} note={made ? '下のボタンで直せます' : 'ここでは直せません'} off={Boolean(preview)}>
+        {(standing || changedBy) && !preview && <div className="ad-stand" role="status"><Badge status={STATES[state][1]} label={STATES[state][0]} /><p>{standing}{changedBy && <b>{changedBy}。{event.notice.asked && '出してよければ、「公開する」を押してください。'}{event.notice.past && (made ? '「日にち・時間・名前を直す」で、新しい日にすると、公開できます。' : event.notice.held ? 'Googleカレンダーで新しい日に動かすと、公開できます。' : 'もう一度開くときは、一覧の「＋ 会を足す」で、同じ名前の会を作ってください。紹介は引きつがれます。')}</b>}</p></div>}
+        <Zone name="fixed" title={change ? '日にち・時間・名前' : 'カレンダーから自動'} note={change ? '下のボタンで直せます' : 'ここでは直せません'} off={Boolean(preview)}>
           <p className="post-date">{event.date}　<span className="nb">{event.time}</span></p>
           <h2>{event.heading}</h2>
           <div dangerouslySetInnerHTML={{ __html: event.hall }} />
-          {!preview && made && <button type="button" className="ad-add" disabled={busy} onClick={change[1]}>{change[0]}</button>}
-          {!preview && !made && <a className="ad-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener">日にち・時間・名前は、Googleカレンダーで直す</a>}
+          {!preview && change && <button type="button" className="ad-add" disabled={busy} onClick={change[1]}>{change[0]}</button>}
+          {!preview && change && !made && <p className="ad-hint ad-fix-note">{change[2]}</p>}
+          {!preview && !change && <a className="ad-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener">日にち・時間・名前は、Googleカレンダーで直す</a>}
         </Zone>
         {preview ? <Preview blocks={preview.day} /> : <Zone name="day" title={dayName} note="ほかの日には出ません">
           <div className="ad-status"><b>空き</b><div className="ad-seg" role="group" aria-label="この日の空き">{statuses.map((s) => <button key={s} type="button" disabled={busy} aria-pressed={(day.status || '') === s} onClick={() => setDay({ status: s })}>{s || '出さない'}</button>)}</div></div>
@@ -368,12 +492,14 @@ export function EventEditor({ event, sameName, item, published, plans, around, a
     </div></div>
     {!small && <aside className="ad-side-right"><section><h2>「{active === 'day' ? dayName : 'この会の紹介'}」に足す</h2><div ref={setHost} /></section>
       <section><h2>{words.go.replace(/する$|す$/, '')}{words.go.endsWith('する') ? 'すると' : 'すと'}</h2><p className="ad-hint">{words.when || 'サイトにすぐ出ます。'}{both && `Googleカレンダーの説明も、同じ文章に変わります。${ONLY}`}</p></section>
-      <section><h2>{stage ? 'この会を、どうするか' : 'この日を、サイトから下げる'}</h2><div className="ad-downs">{downs.map(([label, act, note, danger]) => <Act key={label} label={label} note={note} className={danger ? 'ad-danger' : ''} disabled={busy} onClick={act} />)}</div></section></aside>}
-    <EditBar share={stage !== 'cancelled' && !event.notice?.past && <Share doc={doc} say={say} place={place} unsaved={unsaved} movedFrom={movedFrom} />} doc={doc} item={item} words={{ ...words, badge: STATES[stateOf(event, item)][0] }} say={say} extra={extra} small={small} preview={Boolean(preview)} onPreview={() => setPreview(preview ? null : { all: siteBlocks(cleanBlocks(doc.blocks.current)), day: siteBlocks(cleanBlocks(day.blocks)) })} onBack={onBack} onDone={onDone}
+      {change && !made && <section className="ad-fix"><h2>この日を直す</h2><div className="ad-downs"><Act label={change[0]} note={change[2]} disabled={busy} onClick={change[1]} /></div></section>}
+      {downs.length > 0 && <section><h2>{stage ? 'この会を、どうするか' : 'この日を、サイトから下げる'}</h2><div className="ad-downs">{downs.map(([label, act, note, danger]) => <Act key={label} label={label} note={note} className={danger ? 'ad-danger' : ''} disabled={busy} onClick={act} />)}</div></section>}</aside>}
+    <EditBar share={stage !== 'cancelled' && !event.notice?.past && <Share doc={doc} say={say} place={place} unsaved={unsaved} movedFrom={movedFrom} />} doc={doc} item={item} words={{ ...words, badge: STATES[state][0] }} say={say} extra={extra} small={small} preview={Boolean(preview)} onPreview={() => setPreview(preview ? null : { all: siteBlocks(cleanBlocks(doc.blocks.current)), day: siteBlocks(cleanBlocks(day.blocks)) })} onBack={onBack} onDone={finish}
       publishNote={(both ? ONLY : '') + (many ? `本文・絵・ボタンは、この会のほかの日（${event.others.length}日）にも出ます。` : '') + (differ.length ? `${differ.join('、')}は、いまカレンダーに別の紹介が入っていますが、同じ文章に変わります。残したいところは、下からコピーしてください。` : '')}
       publishMore={other.map((o) => <OldText key={o.date + o.time} date={o.date} now={{ ...o.calendar, body: o.calendar.note }} />)} />
     {['draft', 'cancelled'].includes(asking) && <LowerDialog event={event} kind={asking} dirty={doc.dirty} linked={shares.some((s) => samePlace(s, place))} later={later} onGo={goDown} onCancel={() => setAsking('')} />}
     {asking === 'place' && <PlaceDialog event={event} around={around} names={[]} hintOf={hintOf} onSave={setPlace} onCancel={() => setAsking('')} />}
+    {asking === 'move' && <MoveDialog event={event} later={later} asked={asked} around={around} text={[post.writeNote(siteBlocks(cleanBlocks(doc.blocks.current))), post.oneLine(siteBlocks(cleanBlocks(day.blocks)))].join('\n')} hintOf={moveHint} loses={onlyHere && Boolean(doc.original)} onSave={setMove} onCancel={() => setAsking('')} />}
     {asking === 'forget' && <Dialog title={stage === 'draft' ? 'この下書きを消しますか？' : 'この会を一覧から消しますか？'} onCancel={() => setAsking('')}>
       <p><b>{event.date}　{event.heading}</b></p>
       <p>{stage === 'draft' ? `この日の予定が、一覧から消えます。元に戻せません。${event.notice.held && !event.notice.past ? 'おさえてある場所も、あきます。' : ''}` : `「中止になりました」の表示と、この日の予定が消えます。元に戻せません。`}会の紹介は残るので、同じ名前の会を入れると、また使えます。</p>

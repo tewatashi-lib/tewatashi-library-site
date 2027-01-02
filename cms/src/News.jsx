@@ -163,7 +163,7 @@ export function NewsEditor({ item, live, onBack, onDone, onDirty, say }) {
         {preview ? form.cover && <CoverStill form={form} /> : <Zone name="day" title="表紙" note="一覧にも出ます。なくても大丈夫です"><Cover form={form} update={update} busy={busy} /></Zone>}
         {own ? <div className="post"><Zone name="all" title="本文" note="記事を開いた人が、読むところです" off={Boolean(preview)}>
           {preview && <Preview blocks={preview} />}
-          <div hidden={Boolean(preview)} className="ad-write"><Suspense fallback={<p role="status">本文の欄を開いています。</p>}><BlockEditor key={doc.version} initialContent={doc.initial} editable={!busy} host={host} small={small} hidden={Boolean(preview)} onChange={(v) => { doc.blocks.current = v; doc.touch() }} /></Suspense></div>
+          <div hidden={Boolean(preview)} className="ad-write"><Suspense fallback={<p role="status">本文の欄を開いています。</p>}><BlockEditor key={doc.version} buttons initialContent={doc.initial} editable={!busy} host={host} small={small} hidden={Boolean(preview)} onChange={(v) => { doc.blocks.current = v; doc.touch() }} /></Suspense></div>
         </Zone></div> : <div className="ad-linked"><Zone name="all" title="リンク先" note="目次や一覧で押すと、そのまま開きます" off={Boolean(preview)}><label className="ad-field">押すと開くページのアドレス<input type="url" inputMode="url" placeholder="https://" maxLength={MAX.url} disabled={busy} value={form.url} onChange={(e) => update({ url: e.target.value })} /></label></Zone></div>}
       </main>
     </div>

@@ -24,7 +24,7 @@ export async function fake(context) {
 }
 export async function open(context, url) {
   const page = await context.newPage()
-  page.setDefaultTimeout(40000) // パソコンが重いときも、時間切れにしない
+  page.setDefaultTimeout(Number(process.env.WAIT) || 40000) // パソコンが重いときも、時間切れにしない。試験を書いているあいだは、WAIT=15000 などで早く気づける
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('dialog', (d) => d.accept())
   if (process.env.LOUD) page.on('console', (m) => m.type() === 'error' && console.log('画面:', m.text().slice(0, 600)))

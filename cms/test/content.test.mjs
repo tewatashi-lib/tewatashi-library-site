@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { cleanBlocks, draftOf, endOf, leadOf, youtubeId, newsId, photosOf, noticeOf, numberPhotos, previewItem, previewOf, previewPhotos, publishedOf, editorBlocks, eventDraftOf, eventId, eventStart, safeUrl, siteBlocks, siteItem } from '../src/content.js'
 import { conflictOf, descriptionOf, hiddenDescription, markOf, readDescription, seenOf, shownDescription, staleTimes } from '../src/description.js'
 import { nameOf, nearby, noticeOfPlan, noticesOf, overlapsOf, placeOfEvent, planOfDraft, wrongPlace } from '../src/plans.js'
+import { isMarked, movedEvent, staleIn, timeShown, titleOf } from '../src/move.js'
+import { buttonOf, letterOf, planLetter, wordsOf } from '../src/letter.js'
 import { readAutosave, removeAutosave, writeAutosave } from '../src/autosave.js'
 
 const t = (text, bold) => ({ type: 'text', text, styles: bold ? { bold: true } : {} })
@@ -44,6 +46,10 @@ test('仕上がりの確認（JavaScript）と書き出し（Python）が、同�
   new Function('window', readFileSync('../js/post.js', 'utf8'))(window)
   assert.equal(JSON.parse(python('u.blocks_html(d)', siteBlocks(clean))), window.TEWATASHI_POST.blocksHtml(siteBlocks(clean)))
   for (const d of ['2026-06', '2027-01-08']) assert.equal(JSON.parse(python('u.day_label(d)', d)), window.TEWATASHI_POST.day(d))
+  // 記事の下のボタン。自分のサイトは同じ画面で、ほかのサイトは新しい画面で開く。あぶないアドレス・文字のないものは捨てる
+  const made = [['1月22日の予定 <b>"を見る', 'https://tewatashi-lib.com/calendar.html#event-2026-01-22-eabc'], ['トップ', 'https://tewatashi-lib.com/'], ['にせもの', 'https://tewatashi-lib.com.evil.example/a'], ['ほか', 'https://example.com/?a=1&b=2'], ['インスタ', 'https://www.instagram.com/x/'], ['x', 'javascript:1'], ['', 'https://example.com/'], [5, 'https://example.com/']].map(([label, url]) => ({ type: 'button', props: { label, url } }))
+  const buttons = siteBlocks(cleanBlocks(made)), markup = window.TEWATASHI_POST.blocksHtml(buttons); assert.equal(buttons.length, 5); assert.deepEqual(JSON.parse(python('u.site_blocks(d)', cleanBlocks(made))), buttons); assert.equal(JSON.parse(python('u.blocks_html(d)', buttons)), markup)
+  assert.match(markup, /<a class="btn" href="calendar\.html#event-2026-01-22-eabc">/); assert.match(markup, /href="https:\/\/tewatashi-lib\.com\.evil\.example\/a" target="_blank"/); assert.doesNotMatch(markup, /<b>"/)
   const urls = ['https://example.com', 'https://example.com/あ', 'http://example.com/', 'javascript:alert(1)', 'https://a b.com/', 'https://user@example.com/', 'https://example.com/"x', '/relative', '', 'https://example.com:8080/a?b#c'].map((u) => [u, safeUrl(u)])
   for (const [, safe] of urls) if (safe) assert.equal(JSON.parse(python('u.safe_url(d)', safe)), safe)
   assert.deepEqual(urls.filter(([, safe]) => !safe).map(([u]) => u), ['http://example.com/', 'javascript:alert(1)', 'https://a b.com/', 'https://user@example.com/', '/relative', ''])
@@ -395,6 +401,16 @@ test('公開する写しには、サイトに出ている日のお知らせだ�
   const draft = { kind: 'event', bodyJson: '[]', daysJson: JSON.stringify({ '2027-01-10': { status: '満席' }, '2027-01-17': { blocks: [p(t('まだ言えないこと'))] } }) }
   assert.deepEqual(JSON.parse(publishedOf(draft, ['2027-01-10', '2027-01-24']).daysJson), { '2027-01-10': { status: '満席' } }); assert.equal(publishedOf(draft), draft)
 })
+test('会を動かす：くり返しの1回だけを別の日に動かした予定を、元の日でも見つけられる', () => {
+  const event = (lines) => `BEGIN:VEVENT\r\n${lines.join('\r\n')}\r\nLAST-MODIFIED:20270101T000000Z\r\nEND:VEVENT\r\n`, at = (day, h) => `${day}T${h}0000`
+  const ics = [event(['UID:open', `DTSTART;TZID=Asia/Tokyo:${at('20270105', 9)}`, `DTEND;TZID=Asia/Tokyo:${at('20270105', 20)}`, 'SUMMARY:open day', 'RRULE:FREQ=WEEKLY;COUNT=4']),
+    event(['UID:c', `DTSTART;TZID=Asia/Tokyo:${at('20270107', 13)}`, `DTEND;TZID=Asia/Tokyo:${at('20270107', 15)}`, 'SUMMARY:毎週の会', 'DESCRIPTION:公開：する', 'RRULE:FREQ=WEEKLY;COUNT=3']),
+    event(['UID:c', `RECURRENCE-ID;TZID=Asia/Tokyo:${at('20270114', 13)}`, `DTSTART;TZID=Asia/Tokyo:${at('20270115', 16)}`, `DTEND;TZID=Asia/Tokyo:${at('20270115', 18)}`, 'SUMMARY:毎週の会', 'DESCRIPTION:公開：する']),
+    event(['UID:c', `RECURRENCE-ID;TZID=Asia/Tokyo:${at('20270121', 13)}`, `DTSTART;TZID=Asia/Tokyo:${at('20270121', 14)}`, `DTEND;TZID=Asia/Tokyo:${at('20270121', 15)}`, 'SUMMARY:毎週の会', 'DESCRIPTION:公開：する'])].join('')
+  const r = spawnSync('python3', ['-c', "import sys, json, datetime; sys.path.insert(0, '../tools'); import update_calendar as u; print(json.dumps(u.build(sys.stdin.read(), datetime.date(2027, 1, 4)), ensure_ascii=False))"], { input: ics, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr)
+  const days = JSON.parse(r.stdout), of = (day) => days[day]?.events?.[0]
+  assert.equal(of('2027-01-14'), undefined); assert.equal(of('2027-01-15').from, '2027-01-14'); for (const day of ['2027-01-07', '2027-01-15', '2027-01-21']) assert.equal(of(day).series, true); for (const day of ['2027-01-07', '2027-01-21']) assert.equal('from' in of(day), false) // 時間だけを変えた回には、付けない
+})
 test('取りこみ：下書きの予定を「公開：する」だけにした・くり返しの1回だけを動かしたことを、管理画面に知らせる', () => {
   const event = (lines) => `BEGIN:VEVENT\r\n${lines.join('\r\n')}\r\nLAST-MODIFIED:20270101T000000Z\r\nEND:VEVENT\r\n`
   const ics = [
@@ -441,4 +457,152 @@ test('新しい会：場所を動かしたり、あけたりした直後の、�
   assert.ok(one({ held: true }, {}, 9 * 3600).lost); assert.ok(!one({ held: false }, {}, 9 * 3600).lost)
   const notice = noticeOfPlan({ ...made, held: true }, {}); assert.doesNotMatch(JSON.stringify(notice), /夏の会/)
   const moved = planOfDraft({ ...form, day: before, name: '秋の会' }, { ...plan({ held: true }), gid: 'g', uid: 'u' }); assert.deepEqual([moved.gid, moved.uid, moved.day, JSON.parse(moved.viewJson).title], ['g', 'u', before, '秋の会'])
+})
+test('会を動かす：直したあとの予定を、サイトの読みこみ（Python）が、頼んだとおりの日にち・時間・名前に読む', () => {
+  loadPost()
+  const at = (day, clock) => ({ dateTime: `${day}T${clock}:00+09:00`, timeZone: 'Asia/Tokyo' }), D = '2027-01-15', N = '2027-01-22'
+  const timed = (a, b, day = D) => ({ start: at(day, a), end: at(day, b) }), whole = (day = D, last = '2027-01-16') => ({ start: { date: day }, end: { date: last } })
+  const ev = (summary, description, when = timed('13:30', '15:30')) => ({ summary, description, ...when })
+  const esc = (s) => s.replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n')
+  const time = (k, t) => (t.date ? `${k};VALUE=DATE:${t.date.replaceAll('-', '')}` : `${k}:${new Date(t.dateTime).toISOString().replace(/[-:]|\.\d+/g, '')}`)
+  const ics = (list) => [
+    ...[D, N].map((d) => `BEGIN:VEVENT\r\nUID:open${d}\r\nDTSTART;TZID=Asia/Tokyo:${d.replaceAll('-', '')}T090000\r\nDTEND;TZID=Asia/Tokyo:${d.replaceAll('-', '')}T200000\r\nSUMMARY:open day\r\nEND:VEVENT\r\n`),
+    ...list.map((e, i) => `BEGIN:VEVENT\r\nUID:${i}\r\n${time('DTSTART', e.start)}\r\n${time('DTEND', e.end)}\r\nSUMMARY:${esc(e.summary)}\r\nDESCRIPTION:${esc(e.description)}\r\nLAST-MODIFIED:20270101T000000Z\r\nEND:VEVENT\r\n`),
+  ].join('')
+  const code = "import sys, json, datetime; sys.path.insert(0, '../tools'); import update_calendar as u; print(json.dumps([[d, e] for d, x in u.build(sys.stdin.read(), datetime.date(2027, 1, 4), ['お話のタネの会', '読書会', 'ヨガ']).items() for e in x.get('events', [])], ensure_ascii=False))"
+  const build = (list) => { const r = spawnSync('python3', ['-c', code], { input: ics(list), encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout) }
+  const OPEN = '公開：する\n空き：あり', sources = [
+    ev('昼の会', `${OPEN}\n\n紹介です。`),
+    ev('昼の会', `${OPEN}\nイベント時間：14:00〜15:00\n\n紹介です。`),
+    ev('昼の会', `${OPEN}\nイベント時間：14:00〜15:00（受付は13時30分から）\n\n紹介です。`),
+    ev('昼の会', `${OPEN}\n貸出時間：12:30〜16:00\n\n紹介です。`),
+    ev('昼の会', `${OPEN}\n貸出時間：12:30〜16:00\nイベント時間：14:00〜15:00\n\n紹介です。`),
+    ev('昼の会', `${OPEN}\n・イベント時間　14時〜15時30分`),
+    ev('昼の会 13:30-15:30', OPEN),
+    ev('昼の会 14:00-15:00', OPEN),
+    ev('【イベント】昼の会 14:00-15:00', '前からの紹介です。'),
+    ev('【イベント】昼の会（山田さま）', '前からの紹介です。'),
+    ev('お話のタネの会', ''),
+    ev('お話のタネの会 第3回', ''),
+    ev('昼の会', OPEN, whole()),
+    ev('昼の会', `${OPEN}\n貸出時間：10:00〜12:00`, whole()),
+    ev('昼の会', `${OPEN}\nイベント時間：10:00〜12:00`, whole()),
+    ev('昼の会', `${OPEN}\n貸出時間：9:00〜13:00\nイベント時間：10:00〜12:00`, whole()),
+    ev('【イベント】昼の会 10:00-12:00', '', whole()),
+    ev('<b>昼</b>の会', '<p>公開：する</p><p>空き：満席</p><p>紹介<br>です。</p>'),
+    ev('昼の会（大人の部活）', `${OPEN}\n\n紹介です。`, timed('23:00', '23:30')),
+  ]
+  const nexts = [{ day: N }, { time: [840, 960] }, { time: [810, 870] }, { time: [0, 60] }, { time: [1380, 1440] }, { day: N, time: [615, 700] }, { name: '夜の会' }, { name: '夜の会 第4回$&' }, { day: N, time: [600, 720], name: '朝の会（大人の部活）' }]
+  const before = Object.fromEntries(build(sources).map(([day, e]) => [e.uid, { day, ...e }])), asked = [], moved = []
+  sources.forEach((source, i) => nexts.forEach((next) => {
+    const now = { ...readDescription(source.description), source }, managed = now.public
+    assert.equal(titleOf(source.summary), before[i].title); assert.deepEqual(timeShown(source, now, managed), before[i].time, source.summary)
+    const patch = movedEvent(now, managed, { ...next, open: !managed && !isMarked(source.summary) && Boolean(next.name) })
+    asked.push({ day: next.day || D, title: next.name || before[i].title, time: next.time || before[i].time, status: before[i].status, note: before[i].note, source, next }); moved.push({ ...source, ...patch })
+    assert.deepEqual(movedEvent({ ...readDescription(moved.at(-1).description), source: moved.at(-1) }, managed || patch.description?.startsWith('公開：する') || false, next), {}, '2回目は、変えるところがない')
+  }))
+  const read = Object.fromEntries(build(moved).map(([day, e]) => [e.uid, { day, ...e }]))
+  asked.forEach((want, i) => {
+    const got = read[i], say = JSON.stringify([want.source, want.next, moved[i], got])
+    assert.ok(got, say); assert.deepEqual([got.day, got.title, got.time], [want.day, want.title, want.time], say)
+    assert.equal(got.status, want.status, say); if (readDescription(want.source.description).body) assert.equal(got.note, want.note, say) // 紹介と「空き」は、そのまま
+    assert.equal(readDescription(moved[i].description).settings.filter((l) => /イベント時間/.test(l)).length <= 1, true)
+  })
+})
+test('会を動かす：準備と片づけの時間・人の名前・書き方のちがう予定', () => {
+  loadPost()
+  const at = (clock, day = '2027-01-15') => ({ dateTime: `${day}T${clock}:00+09:00`, timeZone: 'Asia/Tokyo' }), of = (summary, description, start, end) => ({ ...readDescription(description), source: { summary, description, start, end } })
+  // 予定の枠（前後30分）と「貸出時間」も、いっしょに動く
+  let p = movedEvent(of('会', '公開：する\nイベント時間：14:00〜15:00\n貸出時間：13:00〜16:00', at('13:30'), at('15:30')), true, { time: [840 + 60, 900 + 90] })
+  assert.match(p.description, /イベント時間：15:00〜16:30\n貸出時間：14:00〜17:30/); assert.deepEqual([p.start.dateTime.slice(11, 16), p.end.dateTime.slice(11, 16)], ['14:30', '17:00'])
+  // 日にちだけなら、時間の書き方と題名は変えない
+  p = movedEvent(of('会（山田さま）', '公開：する', at('13:30'), at('15:30')), true, { day: '2027-02-01' }); assert.deepEqual(Object.keys(p), ['start', 'end']); assert.equal(p.start.dateTime.slice(0, 16), '2027-02-01T13:30')
+  // 何日も続く予定は、日にちだけ動かせる
+  const long = of('マルシェ', '公開：する', { date: '2027-01-15' }, { date: '2027-01-17' }); assert.deepEqual(movedEvent(long, true, { day: '2027-01-20' }), { start: { date: '2027-01-20' }, end: { date: '2027-01-22' } }); assert.throws(() => movedEvent(long, true, { time: [600, 720] }), /何日も続く/)
+  const many = of('リトミック', '公開：する\n\nイベント時間：①10:00〜10:40 ②10:50〜11:30\n\n紹介', at('10:00'), at('12:00'))
+  assert.throws(() => movedEvent(many, true, { time: [660, 700] }), /1日に何回か/); assert.equal(movedEvent(many, true, { name: '親子の会' }).summary, '親子の会'); assert.equal(movedEvent(many, true, { day: '2027-01-16' }).start.dateTime.slice(0, 10), '2027-01-16')
+  // 説明も書きかえる（管理画面のほうが新しいとき）
+  p = movedEvent(of('会', '公開：する\n空き：あり\n\n古い', at('10:00'), at('12:00')), true, { day: '2027-01-16', text: { status: '満席', today: 'きょう', body: '新しい' } }); assert.equal(p.description, '公開：する\n空き：満席\nこの日のお知らせ：きょう\n\n新しい')
+  // 紹介の文章に残る、前の日にちと時間
+  const S = (text, day = '2027-01-08', time = [810, 930]) => staleIn(text, { day, time })
+  assert.deepEqual(S('1月8日（金）の13時30分から。申しこみは12月1日まで'), ['1月8日', '13時30分']); assert.deepEqual(S('１／８　午後1時半〜3時半'), ['1/8', '午後1時半']); assert.deepEqual(S('11月8日、1月18日、2026/1/80、113:30、3時間'), [])
+  assert.deepEqual(S('13:30〜15:30', '', [810, 930]), ['13:30', '15:30']); assert.deepEqual(S('10時から', '2027-01-08', [600, 660]), ['10時']); assert.deepEqual(S('10時半から、10時間', '2027-01-08', [600, 660]), [])
+})
+
+// ---- てわたし便りで知らせる（src/letter.js）
+const PLACE = { key: 'eabc123', day: '2026-01-22' }
+const moveOf = (patch = {}) => ({ kind: 'move', name: '朝の会', days: [{ day: '2026-01-15', minutes: [600, 720] }], now: { day: '2026-01-22', minutes: [600, 720] }, ...patch })
+// 便りを保存したことにする。edit は、あとから書き足したとき
+const savedLetter = (planned, { live = false, edit } = {}) => { const words = planned.fresh, d = letterOf(words); return { id: planned.record.id, live, ...d, ...edit } }
+test('便り：変えた内容だけから、文とボタンを作る', () => {
+  assert.deepEqual(wordsOf(moveOf()), { title: '「朝の会」の日にちが変わりました', hint: '1月22日（木）に変わりました', text: '1月15日（木）の「朝の会」は、1月22日（木）に変わりました。\n時間は、10時〜12時で、前と同じです。\n\n予定してくださっていた方は、お気をつけください。' })
+  assert.match(wordsOf(moveOf({ now: { day: '2026-01-22', minutes: [780, 900] } })).text, /時間は、13時〜15時です。前にお知らせしていた時間は、10時〜12時です。/)
+  assert.match(wordsOf(moveOf({ renamed: '昼の会' })).text, /名前も、「昼の会」に変わりました。/)
+  const timed = wordsOf(moveOf({ now: { day: '2026-01-15', minutes: [630, 720] } })); assert.equal(timed.title, '「朝の会」の時間が変わりました'); assert.match(timed.text, /^1月15日（木）の「朝の会」は、時間が10時30分〜12時に変わりました。/)
+  const many = wordsOf(moveOf({ days: [{ day: '2026-01-15', minutes: [600, 720] }, { day: '2026-01-29', minutes: [600, 720] }], now: { day: '2026-01-15', minutes: [660, 720] } })); assert.match(many.text, /^「朝の会」の時間が、11時〜12時に変わりました。\n変わる日は、1月15日（木）、1月29日（木）です。/)
+  assert.equal(wordsOf({ kind: 'cancel', name: '朝の会', days: [{ day: '2026-01-15', minutes: null }] }).text, '1月15日（木）の「朝の会」は、中止になりました。\n\n予定してくださっていた方は、申し訳ありません。')
+  assert.match(wordsOf({ kind: 'back', name: '朝の会', days: [{ day: '2026-01-15', minutes: [600, 720] }], now: { day: '2026-01-15', minutes: [600, 720] } }).text, /中止とお知らせしていましたが、開催します。\n時間は、10時〜12時です。/)
+  // 時間が決まっていない会・とても長い名前でも、保存できる形になる（題は60字、ひとことは80字まで）
+  assert.doesNotMatch(wordsOf(moveOf({ days: [{ day: '2026-01-15', minutes: null }], now: { day: '2026-01-22', minutes: null } })).text, /時間/)
+  const long = 'とても長い名前の会'.repeat(9)
+  for (const kind of ['move', 'cancel', 'back']) for (const n of [1, 12]) { const days = Array.from({ length: n }, (_, i) => ({ day: `2026-01-${10 + i}`, minutes: [600, 720] })), w = wordsOf({ ...moveOf({ name: long, renamed: `${long}！`, days, now: { day: n > 1 ? '2026-01-10' : '2026-01-22', minutes: [615, 735] } }), kind }); assert.ok(w.title.length <= 60 && w.hint.length <= 80, w.title); letterOf({ ...w, button: buttonOf(PLACE), date: '2026-01-10' }, true) }
+  // くり返しの会で、ほかの日から動かした回は、元の日で開く
+  assert.deepEqual(buttonOf(PLACE), { label: '1月22日の予定を見る', url: 'https://tewatashi-lib.com/calendar.html#event-2026-01-22-eabc123' })
+  assert.match(buttonOf({ ...PLACE, from: '2026-01-15' }).url, /#event-2026-01-15-eabc123$/); assert.equal(buttonOf({ ...PLACE, key: '' }), null)
+  const d = letterOf({ ...wordsOf(moveOf()), button: buttonOf(PLACE), date: '2026-01-10' }, true); assert.equal(d.text, '1月22日（木）に変わりました'); assert.deepEqual(siteBlocks(JSON.parse(d.bodyJson)).map((b) => b.type), ['text', 'text', 'button'])
+})
+test('便り：前に作った便りがあるとき、書きかえる・新しく出す・消すを決める', () => {
+  const plan = (change, before, items, place = PLACE) => planLetter(change, place, before, items, '2026-01-10'), one = plan(moveOf(), undefined, [])
+  assert.ok(one.fresh && !one.take && !one.old && !one.drop); assert.equal(one.record.kind, 'move')
+  const again = moveOf({ days: [{ day: '2026-01-22', minutes: [600, 720] }], now: { day: '2026-01-29', minutes: [600, 720] } }), back = moveOf({ days: [{ day: '2026-01-22', minutes: [600, 720] }], now: { day: '2026-01-15', minutes: [600, 720] } })
+  // まだ投稿していない下書き。同じ下書きを、はじめの日からの文に直す
+  let item = savedLetter(one), two = plan(again, one.record, [item]); assert.equal(two.take.id, item.id); assert.match(two.fresh.text, /^1月15日（木）の「朝の会」は、1月29日（木）に変わりました/); assert.equal(two.record.id, item.id); assert.deepEqual(two.record.days, one.record.days)
+  // もとの日に戻した。お知らせは、いらない
+  let r = plan(back, one.record, [item]); assert.equal(r.fresh, null); assert.equal(r.drop.id, item.id); assert.equal(r.record, null)
+  // 書き足してある下書きは、勝手に変えないし、消さない
+  const edited = savedLetter(one, { edit: { title: '書き足した題' } }); r = plan(again, one.record, [edited]); assert.ok(r.fresh && !r.take); assert.deepEqual([r.old.posted, r.old.edited, r.old.item.id], [false, true, item.id])
+  r = plan(back, one.record, [edited]); assert.deepEqual([r.fresh, r.kept, r.drop], [null, true, undefined])
+  // 消してあれば、新しく作る
+  r = plan(again, one.record, []); assert.ok(r.fresh && !r.take && !r.old); assert.match(r.fresh.text, /^1月22日/)
+  // もう投稿してある。書きかえるときは、前の便りの日から。新しく出すときは、いま変えた日から
+  const live = savedLetter(one, { live: true }); r = plan(again, one.record, [live]); assert.deepEqual([r.old.posted, r.old.edited, r.old.item.id, r.old.record.id], [true, false, live.id, live.id]); assert.match(r.old.words.text, /^1月15日（木）の「朝の会」は、1月29日/); assert.match(r.fresh.text, /^1月22日（木）の「朝の会」は、1月29日/); assert.notEqual(r.record.id, live.id); assert.equal(r.record.prev.id, live.id)
+  // 投稿したあとに元の日へ戻したら、「元に戻った」とわかる文になる
+  r = plan(back, one.record, [live]); assert.match(r.fresh.text, /^1月22日（木）の「朝の会」は、1月15日（木）に変わりました/); assert.match(r.old.words.text, /^1月22日（木）の「朝の会」は、1月15日/)
+  // 知らせない（下書きを消す）を2回つづけても、投稿してある便りを忘れない
+  const day = (n) => ({ day: `2026-01-${n}`, minutes: [600, 720] }); r = plan(again, one.record, [live]); r = plan(moveOf({ days: [day(29)], now: day(30) }), r.record, [live]); r = plan(moveOf({ days: [day(30)], now: day(31) }), r.record, [live]); assert.equal(r.old.item.id, live.id); assert.match(r.old.words.text, /^1月15日（木）の「朝の会」は、1月31日/)
+  // 下書きを上書きする前に、途中で切れた。下書きは前の文のままでも、書き足したとは言わない
+  r = plan(moveOf({ days: [{ day: '2026-01-22', minutes: [600, 720] }], now: { day: '2026-02-05', minutes: [600, 720] } }), two.record, [item]); assert.equal(r.take.id, item.id); assert.match(r.fresh.text, /^1月15日（木）の「朝の会」は、2月5日/)
+  // 投稿した便りのあとに作った下書きは、その下書きを直す
+  const next = plan(again, one.record, [live]), mine = savedLetter(next); r = plan(moveOf({ days: [{ day: '2026-01-29', minutes: [600, 720] }], now: { day: '2026-02-05', minutes: [600, 720] } }), next.record, [live, mine]); assert.equal(r.take.id, mine.id); assert.equal(r.old.item.id, live.id); assert.match(r.fresh.text, /^1月22日（木）の「朝の会」は、2月5日/)
+})
+test('便り：中止にしたとき、開催に戻したとき', () => {
+  const plan = (change, before, items, place = PLACE) => planLetter(change, place, before, items, '2026-01-10')
+  const here = { days: [{ day: '2026-01-22', minutes: [600, 720] }] }, cancel = { kind: 'cancel', name: '朝の会', ...here }, back = { kind: 'back', name: '朝の会', ...here, now: { day: '2026-01-22', minutes: [600, 720] } }
+  // はじめての中止。サイトに何も出さないなら、ボタンは付けない
+  let r = plan(cancel, undefined, []); assert.ok(r.fresh.button); assert.equal(planLetter(cancel, null, undefined, [], '2026-01-10').fresh.button, null)
+  // 開催に戻した。下書きは消す。中止を投稿してあれば「開催します」。知らせていなければ、何もしない
+  const draft = savedLetter(r), before = r.record; let b = plan(back, before, [draft]); assert.deepEqual([b.fresh, b.drop.id], [null, draft.id])
+  b = plan(back, before, [savedLetter(r, { live: true })]); assert.match(b.fresh.title, /は、開催します$/); assert.equal(b.old.posted, true)
+  b = plan(back, before, []); assert.equal(b.fresh, null); assert.equal(b.drop, undefined)
+  b = plan(back, before, [savedLetter(r, { edit: { title: '書き足した' } })]); assert.deepEqual([b.fresh, b.kept], [null, true])
+  // 「日にちが変わりました」の下書きがあるうちに中止。前の日にちも書く。開催に戻すと、「日にちが変わりました」に戻る
+  const one = plan(moveOf(), undefined, []), item = savedLetter(one); r = plan(cancel, one.record, [item]); assert.equal(r.take.id, item.id); assert.match(r.fresh.text, /^1月22日（木）の「朝の会」は、中止になりました。\n前に、1月15日（木）とお知らせしていた会です。/)
+  b = plan(back, r.record, [savedLetter(r)]); assert.equal(b.take.id, item.id); assert.match(b.fresh.text, /^1月15日（木）の「朝の会」は、1月22日（木）に変わりました/)
+  // 日にちの変更は投稿ずみで、中止は新しい便り
+  const posted = savedLetter(one, { live: true }); r = plan(cancel, one.record, [posted]); assert.equal(r.old.posted, true); assert.match(r.old.words.text, /中止になりました/)
+  // 何日分もまとめた便りを、1日分の文で上書きしない
+  const many = plan({ kind: 'cancel', name: '朝の会', days: [{ day: '2026-01-22', minutes: null }, { day: '2026-01-29', minutes: null }] }, undefined, []); r = plan(cancel, many.record, [savedLetter(many)]); assert.ok(r.fresh && !r.take && !r.old)
+  // 何日分もまとめた中止を投稿したあと、1日だけ開催に戻した。「開催します」をすすめる。前の便りは、ほかの日のために残す
+  b = plan(back, many.record, [savedLetter(many, { live: true })]); assert.match(b.fresh.text, /^1月22日（木）の「朝の会」は、中止とお知らせしていましたが、開催します/); assert.equal(b.old, undefined)
+  b = plan(back, many.record, [savedLetter(many)]); assert.deepEqual([b.fresh, b.stale], [null, true]) // まだ投稿していなければ、下書きにこの日が残っていることを知らせる
+  // 中止を投稿 → 開催（知らせない）→ また中止（知らせない）→ 開催。中止の便りは、まだ出ている
+  const gone = plan(cancel, undefined, []), out = savedLetter(gone, { live: true }); let p = plan(back, gone.record, [out]); p = plan(cancel, p.record, [out]); p = plan(back, p.record, [out]); assert.match(p.fresh.title, /は、開催します$/); assert.equal(p.old.item.id, out.id)
+  // また中止にしたときの下書きが残っていても、消すだけにしない
+  p = plan(cancel, gone.record, [out]); const left = savedLetter(p); p = plan(back, p.record, [out, left]); assert.equal(p.take.id, left.id); assert.match(p.fresh.title, /は、開催します$/)
+  // 「開催します」まで投稿してあれば、もう聞かない
+  p = plan(back, gone.record, [out]); const said = savedLetter(p, { live: true }); assert.equal(plan(back, p.record, [out, said]).fresh, null)
+  // 中止のあと、別の日に開く
+  p = plan({ ...back, now: { day: '2026-01-29', minutes: [600, 720] } }, gone.record, [out]); assert.match(p.fresh.text, /^1月22日（木）の「朝の会」は、中止とお知らせしていましたが、1月29日（木）に開催します/)
+  // 公開の記録に残すものは、小さいまま（同じ会を何度直しても、ふくらまない）
+  let rec, items = []; for (let i = 0; i < 12; i++) { const p = plan(moveOf({ days: [{ day: `2026-01-${10 + i}`, minutes: [600, 720] }], now: { day: `2026-01-${11 + i}`, minutes: [600, 720] } }), rec, items); rec = p.record; items = [...items, savedLetter(p, { live: true })] } assert.ok(JSON.stringify(rec).length < 900, String(JSON.stringify(rec).length))
 })

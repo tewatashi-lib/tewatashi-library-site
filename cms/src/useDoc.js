@@ -65,6 +65,8 @@ export default function useDoc({ name, item, start, toData, id, showAt, before, 
       return true
     }),
     run, // 保存のほかの仕事。終わるまで、画面を止める
+    // 保存した内容の、番号や日にちだけが変わったとき。書いている内容は、そのまま
+    take: (record, patch) => { latest.current = record; setOriginal(record); setForm((f) => ({ ...f, ...patch })) },
     // 本文を入れかえる。保存するまでは、書きかけ
     load: (next, patch) => { blocks.current = next; setInitial(next); if (patch) setForm((f) => ({ ...f, ...patch })); setVersion((n) => n + 1); touch() },
     remove: () => run(async () => { await deleteItem(original); removeAutosave(key); setDirty(false) }),

@@ -127,6 +127,7 @@ export const readVersions = async (id) => (await getDocsFromServer(query(version
 // 通信が切れているとき、ふつうの書きこみは、つながるまで待ち続ける。runTransaction なら、失敗したとわかる
 const stamped = (plan) => ({ ...plan, updatedAt: serverTimestamp(), updatedBy: currentUid() })
 export const savePlan = (id, plan) => runTransaction(db, async (tx) => { tx.set(doc(db, 'plans', id), stamped(plan)) })
+export const savePlans = (list) => runTransaction(db, async (tx) => list.forEach(([id, plan]) => tx.set(doc(db, 'plans', id), stamped(plan))))
 // 2つをまとめて書く。notice がなければ、しるしを消す（サイトに出る）
 export const finishPlan = (id, plan, notice) => runTransaction(db, async (tx) => {
   tx.set(doc(db, 'plans', id), stamped(plan))
@@ -138,6 +139,29 @@ export async function checkPlan(plan) {
   if (!found.exists() || found.data().state !== plan.state || found.data().sourceJson !== plan.sourceJson || found.data().held !== plan.held) throw new Error('別の画面で、この会の状態が変わっています。何も変えていません。一度もどって、開き直してください。')
 }
 export const dropPlan = (id) => runTransaction(db, async (tx) => { tx.delete(doc(db, 'plans', id)); tx.delete(doc(db, 'notices', id)) })
+// 会の日にちや名前を変える前に、紹介の「どの名前・どの日のものか」を足しておく。turn は ({ names, days }, 公開中のほうか) を受け取って、直したものを返す
+// 公開中の紹介の中身は変えない。書きかけの下書きも、公開しない
+export async function carryItem(item, turn) {
+  const draftRef = doc(db, 'drafts', item.id), liveRef = doc(db, 'published', item.id)
+  const next = (d, live) => { const { names, days } = turn({ names: d.names, days: JSON.parse(d.daysJson) }, live); return { names, daysJson: JSON.stringify(days) } }
+  const moved = (d, live) => { const n = next(d, live); return n.daysJson !== d.daysJson || String(n.names) !== String(d.names) ? n : null }
+  return runTransaction(db, async (tx) => {
+    const [draft, live] = [await tx.get(draftRef), await tx.get(liveRef)]
+    if (!draft.exists() || draft.data().revision !== item.revision) throw new Error(STALE)
+    const d = draft.data(), own = moved(d, false), shown = live.exists() && moved(live.data(), true)
+    if (!own && !shown) return item
+    const revision = d.revision + 1
+    tx.set(draftRef, { ...d, ...own, revision, updatedAt: serverTimestamp(), updatedBy: currentUid() })
+    if (live.exists()) tx.update(liveRef, { ...shown, ...(live.data().revision === d.revision && { revision }) })
+    return { ...item, ...own, revision }
+  })
+}
+// 便りの記録だけを直す
+export const noteLetter = (ids, letter) => runTransaction(db, async (tx) => {
+  const found = []
+  for (const id of ids) found.push(await tx.get(doc(db, 'plans', id)))
+  found.filter((d) => d.exists()).forEach((d) => tx.set(d.ref, stamped({ ...d.data(), viewJson: JSON.stringify({ ...JSON.parse(d.data().viewJson), letter }) })))
+})
 // カレンダーに書く前に、別の画面で先に保存されていないかを確かめる
 export async function checkLatest(original, id) {
   const found = await getDocFromServer(doc(db, 'drafts', original?.id || id))

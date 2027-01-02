@@ -164,6 +164,12 @@ def site_blocks(blocks):
                 continue
             out.append({"type": "card", "url": url, "title": text_field(props.get("title"), 200) or re.match(r"https://([^/:?#]+)", url).group(1),
                         **{k: v for k, v in (("text", text_field(props.get("text"), 200)), ("image", safe_url(props.get("image")))) if v}})
+        elif kind == "button":
+            props = block.get("props") if isinstance(block.get("props"), dict) else {}
+            label, url = text_field(props.get("label"), 40), safe_url(props.get("url"))
+            if not label or not url:
+                continue
+            out.append({"type": "button", "label": label, "url": url})
         elif kind == "video":
             props = block.get("props") if isinstance(block.get("props"), dict) else {}
             if not VIDEO_ID.fullmatch(str(props.get("video") or "")):
@@ -326,6 +332,20 @@ def card_html(b):
     return f'<a class="post-card" href="{esc(b["url"])}" target="_blank" rel="noopener"><b>{esc(b["title"])}</b>{text}<small>{esc(host)}</small>{image}</a>'
 
 
+HOME = "https://tewatashi-lib.com/"
+INSTA_MARK = '<svg class="insta-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4.2"></circle><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor" stroke="none"></circle></svg>'
+INSTA = re.compile(r"https?://(www\.)?(instagram\.com|ig\.me)/")
+
+
+def button_html(b):
+    """記事の下のボタン。このサイトの中のページは、同じ画面で開く"""
+    if b["url"].startswith(HOME):
+        link = f'<a class="btn" href="{esc(b["url"][len(HOME):] or "./")}">{esc(b["label"])}</a>'
+    else:
+        link = f'<a class="btn" href="{esc(b["url"])}" target="_blank" rel="noopener">{INSTA_MARK if INSTA.match(b["url"]) else ""}{esc(b["label"])}</a>'
+    return f'<div class="post-foot">{link}</div>'
+
+
 BLOCK = {
     "text": lambda b: f"<p>{rich(b['text'])}</p>",
     "h": lambda b: ('<h3 class="post-big">' if b.get("big") else "<h3>") + f"{esc(b['text'])}</h3>",
@@ -338,6 +358,7 @@ BLOCK = {
     "note": lambda b: f'<p class="post-note">{rich(b["text"])}</p>',
     "image": photo_html,
     "card": card_html,
+    "button": button_html,
 }
 
 

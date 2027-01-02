@@ -1,7 +1,7 @@
 // 手元のエミュレーターで、会を下書きに戻す・中止する・公開し直すまでを通す。本番にも、本物のカレンダーにもつながらない
-// カレンダーの取りこみは、本物と同じ tools/update_calendar.py を使う。うしろに 1〜9、A、B（23 のようにいくつでも）と書くと、その部分だけを流す（同時に流して、早く終わらせる）
+// カレンダーの取りこみは、本物と同じ tools/update_calendar.py を使う。うしろに 1〜9、A〜F（23 のようにいくつでも）と書くと、その部分だけを流す（同時に流して、早く終わらせる）
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { addEditor, addKey, exportNews, gcal, OUT, readCalendar, serve } from '../scripts/serve.mjs'
 import { allowGoogle, browser, button, events, fake, field, fits, LINE_END, login, menu, open, pc, phone, problems, publish, root, save, said, shot, SHOTS, step, sub, theDay } from './tools.mjs'
 
@@ -23,7 +23,9 @@ const real = (uid, n) => gcal.events.find((e) => e.uid === uid && (n === undefin
 rmSync(OUT, { recursive: true, force: true })
 await addEditor('editor@example.com'); await addKey(); await readCalendar()
 // 本物の取りこみは、1〜2分かかる。ここでも少し待って、すぐあとの知らせを読めるようにする
-const server = await serve(undefined, {}, async () => { await new Promise((r) => setTimeout(r, 1500)); await Promise.all([readCalendar(), exportNews()]) })
+const files = {} // 中身を差しかえるファイル
+const late = { on: false, hold: null } // on は、カレンダーの読みこみが、まだ前のまま。hold は、読みこみを終わらせないで待つ
+const server = await serve(undefined, files, async () => { await new Promise((r) => setTimeout(r, 1500)); await late.hold; await Promise.all([!late.on && readCalendar(), exportNews()]) })
 const part = (n) => !process.argv[2] || process.argv[2].includes(n)
 const store = `http://127.0.0.1:${8187 + Number(process.env.CMS_TEST)}/v1/projects/demo-tewatashi/databases/(default)/documents`
 
@@ -37,9 +39,11 @@ try {
   const first = (name) => { if (granted) return press(name); granted = true; return allowGoogle(b, () => press(name)) }
   const goto = async (name, n) => { await row(name, n).click(); await field(b).waitFor() }
   const badge = async (name, n, label) => { await row(name, n).getByText(label, { exact: true }).waitFor(); return (await row(name, n).innerText()).replace(/\s+/g, ' ') }
-  const settled = () => b.getByText('更新しました', { exact: true }).waitFor() // 「カレンダーを読みこむ」が自動で動いて、終わるまで
+  const settled = () => b.locator('button', { hasText: 'カレンダーを読みこむ' }).waitFor({ state: 'attached' }) // 「カレンダーを読みこむ」が自動で動いて、終わるまで（動いているあいだは「読みこみ中…」）
   const load = async () => { await button(b, 'カレンダーを読みこむ').click(); await settled(); await b.waitForTimeout(300) }
   const lower = async (name, n) => { await goto(name, n); await button(b, '下書きに戻す').click(); await first('下書きに戻す'); await said(b, '下書きに戻しました'); await settled(); await badge(name, n, '下書き') }
+  // 中止のあとに出る、便りの窓。知らせないで、とじる
+  const untold = async () => { await said(b, 'てわたし便りで、伝えなくて大丈夫ですか？'); await press('伝えなくて大丈夫'); await said(b, 'お知らせは出していません') }
   // サイトの「開館日・イベント」。hash があれば、その記事を開く
   const look = async (hash = '', context = wide, base = root) => {
     const page = await open(context, `${base}calendar.html${hash}`); await page.waitForTimeout(700)
@@ -129,7 +133,7 @@ try {
   if (part(2)) {
 
   // ---- 中止。くり返しの予定は、その日だけ
-  await goto('書く会', 9); await button(b, '中止する').click(); await said(b, '中止しますか？'); await shot(b, 'plan-8-cancel'); await first('中止する'); await said(b, '中止にしました')
+  await goto('書く会', 9); await button(b, '中止する').click(); await said(b, '中止しますか？'); await shot(b, 'plan-8-cancel'); await first('中止する'); await said(b, '中止にしました'); await untold()
   assert.deepEqual([2, 9, 16].map((n) => real('kaku', n).status), [undefined, 'cancelled', undefined])
   for (const loaded of [false, true]) {
     if (loaded) await settled()
@@ -184,7 +188,7 @@ try {
   await lower('前からの会', 12); await goto('前からの会', 12); await publish(b); assert.deepEqual([real('mae').summary, real('mae').description], ['【イベント】前からの会', '前からの紹介です。']); await settled()
   await lower('前からの会', 12); await goto('前からの会', 12); await button(b, 'この下書きを消す').click(); await said(b, 'おさえてある場所も、あきます'); await press('消す'); await said(b, '消しました'); assert.equal(real('mae').status, 'cancelled'); await settled(); await row('前からの会', 12).waitFor({ state: 'detached' })
   // ただ消す中止 → 下書きにする → 公開
-  await goto('書く会', 16); await button(b, '中止する').click(); await press('何も出さない'); await said(b, 'サイトから、すぐに消えます。Googleカレンダーの予定は消えて'); await press('中止する'); await said(b, '中止にしました。サイトには出ていません'); await settled(); await list.first().waitFor(); assert.equal(await row('書く会', 16).count(), 0)
+  await goto('書く会', 16); await button(b, '中止する').click(); await press('何も出さない'); await said(b, 'サイトから、すぐに消えます。Googleカレンダーの予定は消えて'); await press('中止する'); await said(b, '中止にしました。サイトには出ていません'); await untold(); await settled(); await list.first().waitFor(); assert.equal(await row('書く会', 16).count(), 0)
   r = await close(await look(`#event-${iso(16)}-2`)); assert.match(r.text, /いま載せていません/, `${r.text}\n${JSON.stringify(gcal.events.filter((e) => e.summary === '書く会'))}\n${await (await fetch(`${store}/notices`)).text()}`); assert.equal(has(r.rows, '中止'), 0, r.rows.join('\n'))
   await b.locator('.ad-filter').getByRole('button', { name: '中止', exact: true }).click(); await badge('書く会', 16, '消した会'); await goto('書く会', 16); await button(b, '下書きに戻す').click(); await said(b, '下書きにしました'); await button(b, 'すべて').last().click(); await badge('書く会', 16, '下書き')
   await goto('書く会', 16); await said(b, '場所はおさえていません'); await publish(b); assert.equal(real('kaku', 16).status, 'confirmed'); await settled()
@@ -193,7 +197,7 @@ try {
   // ---- スマホ。今日の会
   const a = await open(mobile, `${sub}admin/`); await login(a, 'editor@example.com'); await button(a, 'イベント').click(); await events(a).first().waitFor(); await fits(a, 'スマホの一覧'); await shot(a, 'plan-phone-list')
   await events(a).filter({ hasText: '今日の会' }).click(); await field(a).waitFor(); await button(a, 'そのほかの操作').click(); await said(a, 'その日が過ぎるまで、サイトに「中止になりました」と出ます'); await fits(a, 'スマホの「…」'); await shot(a, 'plan-phone-menu'); await a.locator('.ad-dialog').getByRole('button', { name: '中止する', exact: true }).click(); await said(a, '今日の会です'); await fits(a, 'スマホの中止'); await shot(a, 'plan-phone-cancel')
-  await allowGoogle(a, () => a.locator('.ad-dialog').getByRole('button', { name: '中止する', exact: true }).click()); await said(a, '中止にしました'); assert.equal(real('kyo').status, 'cancelled')
+  await allowGoogle(a, () => a.locator('.ad-dialog').getByRole('button', { name: '中止する', exact: true }).click()); await said(a, '中止にしました'); assert.equal(real('kyo').status, 'cancelled'); await said(a, '便りだけでは、間に合わないかもしれません'); await fits(a, 'スマホの中止のあとの便り'); await a.locator('.ad-dialog').getByRole('button', { name: '伝えなくて大丈夫', exact: true }).click(); await said(a, 'お知らせは出していません')
   await a.getByText('更新しました', { exact: true }).waitFor(); await events(a).filter({ hasText: '今日の会' }).click(); await said(a, '「中止になりました」と出ています'); await a.waitForTimeout(300); await fits(a, 'スマホの中止した会'); await shot(a, 'plan-phone-cancelled')
   await menu(a, 'この会を一覧から消す', '消す'); await said(a, '消しました'); r = await close(await look('', mobile, sub)); assert.equal(has(r.rows, '今日の会'), 0)
   step('スマホで中止する。今日の会は、確かめる')
@@ -240,7 +244,7 @@ try {
   step('リンクは1日ごと。共通の紹介は両方が新しくなる。時間が変わったら知らせる')
 
   // 中止すると、その日のリンクだけが止まる。中止の会では、リンクは作れない
-  await goto('朝の会', 10); await button(b, '中止する').click(); await said(b, '確認用のリンクは止まります'); await first('中止する'); await said(b, '中止にしました'); await settled()
+  await goto('朝の会', 10); await button(b, '中止する').click(); await said(b, '確認用のリンクは止まります'); await first('中止する'); await said(b, '中止にしました'); await untold(); await settled()
   assert.match(await read(two), /このリンクは、いま使えません/); assert.match(await read(one), /両方の日/)
   await goto('朝の会', 10); assert.equal(await button(b, 'リンクで共有').count(), 0); await button(b, 'プレビュー').click(); assert.equal(await button(b, 'リンクで共有').count(), 0); await button(b, '編集に戻る').click(); await button(b, '一覧へもどる').click()
   // 下書きを消しても、止まる
@@ -323,14 +327,14 @@ try {
   step('サイトから下げる前の紹介に、戻せる')
 
   // 2つの画面。先に開催に戻した会を、古い画面から下書きにできない
-  await goto('昼の会', 3); await button(b, '中止する').click(); await first('中止する'); await said(b, '中止にしました'); await settled()
+  await goto('昼の会', 3); await button(b, '中止する').click(); await first('中止する'); await said(b, '中止にしました'); await untold(); await settled()
   const c = await open(wide, `${root}admin/`); await login(c, 'editor@example.com'); await button(c, 'イベント').click(); await events(c).filter({ hasText: '昼の会' }).click(); await field(c).waitFor()
   await goto('昼の会', 3); await goPublic('開催に戻す'); await said(b, '開催に戻しました'); await settled()
   await button(c, '下書きに戻す').click(); await said(c, '別の画面で、この会の状態が変わっています'); await c.close(); r = await close(await look()); assert.equal(has(r.rows, '昼の会'), 1)
   // カレンダーは消えたが、しるしを書く前に画面が閉じた
   await load(); await goto('昼の会', 3); await b.route('**/documents:commit*', async (x) => (/notices/.test(x.request().postData() || '') ? x.abort() : x.continue())); await button(b, '中止する').click(); await press('中止する'); await said(b, 'サイトから下げられませんでした'); await b.unroute('**/documents:commit*')
   await readCalendar(); await b.reload(); await button(b, 'イベント').click(); await list.first().waitFor(); await badge('昼の会', 3, '途中で止まりました'); r = await close(await look()); assert.equal(has(r.rows, '昼の会'), 0)
-  await goto('昼の会', 3); await shot(b, 'gap-3-stuck'); await button(b, '中止の仕事を、終わらせる').click(); await said(b, '中止にしました'); r = await close(await look()); assert.equal(r.rows.filter((t) => /昼の会.*中止になりました/.test(t)).length, 1)
+  await goto('昼の会', 3); await shot(b, 'gap-3-stuck'); await button(b, '中止の仕事を、終わらせる').click(); await said(b, '中止にしました'); await untold(); r = await close(await look()); assert.equal(r.rows.filter((t) => /昼の会.*中止になりました/.test(t)).length, 1)
   step('古い画面からは変えられない。途中で止まった中止は、続きからできる')
   }
 
@@ -368,7 +372,7 @@ try {
 
   await goPublic(); await said(b, '公開しました。1〜2分で'); await settled(); assert.equal(mine(21).length, 1); assert.equal(mine(21)[0].summary, '秋の会'); assert.match(mine(21)[0].description, /^公開：する\n空き：残りわずか\nこの日のお知らせ：帽子を持ってきてください\n\n夏の紹介です。/)
   r = await close(await look()); assert.equal(has(r.rows, '秋の会'), 1); assert.equal(has(r.rows, '夏の会'), 0); await badge('秋の会', 21, '紹介あり')
-  await goto('秋の会', 21); assert.equal(await button(b, '日にち・時間・名前を直す').count(), 0); await said(b, '日にち・時間・名前は、Googleカレンダーで直す'); await button(b, '一覧へもどる').click()
+  await goto('秋の会', 21); await said(b, 'サイトとGoogleカレンダーの両方が、いっしょに変わります'); await button(b, '一覧へもどる').click()
   step('公開すると、名前と紹介がカレンダーに入って、サイトに出る')
   }
   if (part(9)) {
@@ -456,6 +460,177 @@ try {
   assert.equal(await b.getByRole('group', { name: 'この日の空き' }).getByRole('button', { name: '残りわずか' }).getAttribute('aria-pressed'), 'true'); let text = await shown(url); assert.ok(text.includes('書く会の紹介です。') && !text.includes('二つの会'), text); await settled()
   await button(b, 'この下書きを消す').click(); await press('消す'); await said(b, '消しました'); await settled(); assert.equal(mine(25).length, 0); text = await shown(url); assert.match(text, /このリンクは、いま使えません/)
   step('名前を変えても、「空き」とリンクは残る。消すと、リンクも止まる')
+  }
+
+  // ---- サイトに出ている会の、日にち・時間・名前を直す。便りの下書きも作る
+  const GO = 'サイトとカレンダーを直す', ask = () => button(b, '日にち・時間・名前を直す').first().click(), jp = (n) => `${Number(iso(n).slice(5, 7))}月${Number(iso(n).slice(8))}日`
+  const moveTo = async (form, go = press) => { await ask(); await fill(form); await go(GO) }
+  const told = async () => { await said(b, 'てわたし便りで、伝えなくて大丈夫ですか？'); return [await dialog.getByLabel('題', { exact: true }).inputValue(), await dialog.getByLabel('本文', { exact: true }).inputValue()] }
+  const letters = async () => { await button(b, 'てわたし便り').click(); const rows = b.locator('button.ad-row:visible'); await b.waitForTimeout(400); const all = (await rows.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')); await button(b, 'イベント').click(); await list.first().waitFor(); return all }
+  const times = (e) => [e.start, e.end].map((t) => new Date(Date.parse(t.dateTime) + 9 * 3600e3).toISOString().slice(0, 16)), total = () => gcal.events.length
+  const article = async () => { await exportNews(); const page = await open(wide, `${root}news.html`); await page.waitForTimeout(500); const all = await page.locator('#news-all a').evaluateAll((a) => a.map((x) => [x.innerText.replace(/\s+/g, ' '), x.href])); await page.close(); return all.filter(([, href]) => /\/news\/|news\.html\?post=/.test(href)) }
+  if (part('C')) {
+  const before = total(), other = JSON.stringify(real('asa-2'))
+  await goto('朝の会', 3); await said(b, 'サイトとGoogleカレンダーの両方が、いっしょに変わります'); await shot(b, 'move-1-editor'); await ask()
+  // 変えるまでは押せない。お休み・過ぎた日・名前なしは、先に言う
+  const go = dialog.getByRole('button', { name: GO, exact: true }); assert.equal(await go.isDisabled(), true); await said(b, 'いま　')
+  await fill({ name: '' }); await said(b, '会の名前を入れてください'); assert.equal(await go.isDisabled(), true); await fill({ name: '貸切' }); await said(b, '会の名前にできません'); await fill({ name: '朝の会' })
+  await fill({ from: '12:30' }); assert.equal(await go.isDisabled(), true); await fill({ n: 3, from: '13:30', to: '14:30' }); await said(b, 'ほかの予約（12:30〜15:30）と、時間が重なっています'); await b.waitForTimeout(200); await shot(b, 'move-2-form')
+  // ほかの会と重なる時間。Googleの予定を見て、もう一度聞く。もどると、何も変わらない
+  await first(GO); await said(b, 'このまま進めますか？'); await said(b, '「昼の会」'); await shot(b, 'move-3-overlap'); await press('もどって、直す'); assert.equal(gcal.writes, 0); assert.doesNotMatch(await plainStore('plans'), /asa/)
+  await fill({ n: 6, from: '13:00', to: '15:00' }); await said(b, '日にちは、この日だけ動きます'); await press(GO)
+  let [title, text] = await told(); assert.equal(title, '「朝の会」の日にちと時間が変わりました'); assert.ok(text.includes(`${jp(3)}（`) && text.includes(`${jp(6)}（`) && text.includes('13時〜15時') && text.includes('10時〜12時'), text); await b.waitForTimeout(300); await shot(b, 'move-4-letter')
+  // 同じ予定が、そのまま動く。新しい予定は増えない。ほかの日は変わらない
+  assert.deepEqual(times(real('asa')), [`${iso(6)}T13:00`, `${iso(6)}T15:00`]); assert.deepEqual([total(), real('asa').summary, JSON.stringify(real('asa-2')) === other], [before, '朝の会', true])
+  // 投稿する前に、ボタンで開く窓を見る。公開したら、その窓が開く
+  await dialog.locator('.post-foot .btn').click(); const peek = b.frameLocator('.ad-peek').locator('#event-sheet'); await peek.getByRole('heading', { name: '朝の会' }).waitFor(); await peek.getByText('はじめの文章です。').waitFor(); assert.ok((await peek.innerText()).includes(jp(6))); await b.waitForTimeout(300); await shot(b, 'move-5-peek'); await button(b, '便りにもどる').click()
+  assert.equal((await article()).filter(([t]) => t.includes('朝の会')).length, 0) // まだ、だれにも見えない
+  await dialog.getByLabel('本文', { exact: true }).fill(`${text}\n\n書き足した文です。`); await press('てわたし便りに投稿する'); await said(b, '投稿しました。てわたし便りに出ました'); await settled()
+  for (const loaded of [false, true]) {
+    if (loaded) await load()
+    r = await close(await look(`#${links['朝の会']}`)); assert.match(r.text, /朝の会/); assert.ok(r.text.includes(jp(6)) && r.text.includes('13時〜15時'), `前のアドレスで、新しい日が開く：${r.text}`); assert.equal(has(r.rows, '朝の会'), 3)
+    assert.doesNotMatch(JSON.stringify((await rental(3))?.busy || []), /600,720/); assert.match(JSON.stringify((await rental(6)).busy), /780,900/); assert.match(await badge('朝の会', 6, '紹介あり'), /13時〜15時/)
+  }
+  const page = (await article()).find(([t]) => t.includes('朝の会')); assert.ok(page, 'てわたし便りに出ていない')
+  const site = await open(wide, page[1]); await site.getByText('書き足した文です。').waitFor(); await shot(site, 'move-6-article'); const link = site.getByRole('link', { name: `${jp(6)}の予定を見る` }); assert.equal(await link.getAttribute('target'), null)
+  await link.click(); await site.waitForURL(/calendar\.html/); await site.locator('dialog[open] h2').waitFor(); await site.waitForTimeout(500); assert.ok((await site.locator('dialog[open]').innerText()).includes(jp(6)), 'ボタンで、動いた先の予定が開かない'); assert.ok(site.url().startsWith(root)); await shot(site, 'move-7-site'); await site.close()
+  const small = await open(mobile, page[1].replace(root, sub)); await small.getByText('書き足した文です。').waitFor(); await fits(small, '便りの記事'); await small.getByRole('link', { name: `${jp(6)}の予定を見る` }).click(); await small.locator('dialog[open] h2').waitFor(); assert.ok(small.url().startsWith(sub)); await small.close()
+  step('日にちと時間を直す。サイト・カレンダー・借りるページが変わり、便りのボタンで、動いた先の予定が開く')
+
+  // もう一度動かす。前の便りを書きかえるか、新しく出すかを選ぶ
+  await goto('朝の会', 6); await moveTo({ n: 7 }); [title, text] = await told(); await said(b, '前の便りを書きかえる'); await said(b, 'という便りを出しています'); await b.waitForTimeout(200); await shot(b, 'move-8-again')
+  await press('前の便りを書きかえる'); await said(b, '書き足したところがあります'); [, text] = await told(); assert.ok(text.includes(`${jp(3)}（`) && text.includes(`${jp(7)}（`), text); await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled()
+  let all = (await letters()).filter((t) => t.includes('朝の会')); assert.equal(all.length, 1, all.join('\n')); assert.equal((await article()).filter(([t]) => t.includes('朝の会')).length, 1)
+  // さらに動かして、知らせない。下書きは残らない
+  await goto('朝の会', 7); await moveTo({ from: '13:30' }); [title, text] = await told(); assert.match(title, /の時間が変わりました|の日にちと時間が変わりました/); await press('新しく出す'); [title] = await told(); assert.equal(title, '「朝の会」の時間が変わりました'); await untold(); await settled()
+  all = (await letters()).filter((t) => t.includes('朝の会')); assert.equal(all.length, 1); assert.deepEqual(times(real('asa')), [`${iso(7)}T13:30`, `${iso(7)}T15:00`]); assert.equal(total(), before)
+  step('もう一度動かすと、前の便りを書きかえられる。知らせないなら、下書きは残らない')
+
+  // 便りの画面で続きを書く。ボタンは、直せて、消せる
+  await goto('朝の会', 7); await moveTo({ n: 8 }); await told(); await press('新しく出す'); await dialog.getByLabel('題', { exact: true }).fill('朝の会が動きました'); await press('便りの画面で、写真なども足す')
+  const write = b.locator('.art .bn-editor'); await write.waitFor(); assert.equal((await b.getByLabel('タイトルを書く').innerText()).trim(), '朝の会が動きました'); await write.locator('.ad-button .btn').waitFor(); await shot(b, 'move-9-news')
+  await write.locator('.ad-button button').click(); await dialog.getByLabel('ボタンの文字').fill('新しい日を見る'); await button(b, '決める').click(); await write.getByText('新しい日を見る').waitFor(); await publish(b); await settled().catch(() => {})
+  const again = (await article()).find(([t]) => t.includes('朝の会が動きました')); assert.ok(again); const late = await open(wide, again[1]); await late.getByRole('link', { name: '新しい日を見る' }).click(); await late.locator('dialog[open] h2').waitFor(); assert.ok((await late.locator('dialog[open]').innerText()).includes(jp(8))); await late.close()
+  step('便りの画面で、続きを書ける。ボタンも直せる')
+  }
+  if (part('D')) {
+  // 管理画面で直した会。「空き」・この日だけのお知らせ・写真・リンク・書きかけが、いっしょに動く
+  await goto('昼の会', 3); await theDay(b).click(); await b.keyboard.type('帽子を持ってきてください'); await goPublic('更新する', first); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました'); assert.match(real('hiru').description, /お知らせ：帽子を持ってきてください/)
+  await goto('昼の会', 3); const url = await share(); await field(b).getByText('昼の紹介です。').click(); await b.keyboard.press(LINE_END); await b.keyboard.type('書きかけの文。')
+  await ask(); await fill({ name: 'ひるの会', n: 5, from: '14:00', to: '16:00' }); await said(b, '「満席」の会です'); await said(b, '紹介・絵・写真は、そのままついてきます'); await press(GO); await said(b, 'このまま進めますか？'); await said(b, '「満席」の会です'); assert.equal(real('hiru').summary, '昼の会'); await press('このまま直す')
+  const [title, text] = await told(); assert.equal(title, '「昼の会」の日にちと時間が変わりました'); assert.match(text, /名前も、「ひるの会」に変わりました/); await said(b, '「満席」の会です'); await b.waitForTimeout(200); await shot(b, 'move-d1-letter'); await untold(); await settled()
+  assert.match(real('hiru').description, /^公開：する\n貸出時間：14:00〜16:00\n空き：満席\nこの日のお知らせ：帽子を持ってきてください\n\n昼の紹介です。$/); assert.equal(real('hiru').summary, 'ひるの会')
+  for (const loaded of [false, true]) {
+    if (loaded) await load()
+    r = await close(await look(`#${links['昼の会']}`)); assert.match(r.text, /ひるの会/); for (const t of [jp(5), '14時〜16時', '帽子を持ってきてください', '昼の紹介です。']) assert.ok(r.text.includes(t), `${t}：${r.text}`); assert.doesNotMatch(r.text, /書きかけの文/); assert.equal(has(r.rows, 'ひるの会'), 1); assert.match(r.rows.find((t) => t.includes('ひるの会')), /満席/); assert.equal(r.rows.filter((t) => t.includes('昼の会')).length, 0); assert.match(JSON.stringify((await rental(5)).busy), /840,960/)
+  }
+  const sent = await shown(url); for (const t of ['ひるの会', '14時〜16時', '帽子を持ってきてください']) assert.ok(sent.includes(t), `${t}：${sent}`)
+  await goto('ひるの会', 5); await said(b, '昼の紹介です。書きかけの文。'); assert.equal(await b.getByRole('group', { name: 'この日の空き' }).getByRole('button', { name: '満席' }).getAttribute('aria-pressed'), 'true'); await said(b, '帽子を持ってきてください')
+  await goPublic('更新する'); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました'); r = await close(await look(`#${links['昼の会']}`)); assert.match(r.text, /書きかけの文。/); await exportNews(); assert.doesNotMatch(await plainStore('published'), new RegExp(iso(3)))
+  step('空き・お知らせ・リンクも、新しい日に移る。書きかけは下書きに残り、サイトには出ない')
+
+  // この日から先の全部。時間と名前だけ。もう紹介がある名前なら、先に知らせる
+  await goto('朝の会', 3); await ask(); await fill({ name: '書く会' }); await said(b, 'この名前には、もう紹介があります'); await fill({ name: '朝の会', from: '10:30', to: '12:00' }); await press('この日から先の全部（3日）'); await said(b, `${jp(3)}、${jp(10)}、${jp(16)}`); await b.waitForTimeout(200); await shot(b, 'move-d2-many')
+  // 2日目で、カレンダーが止まった。続きからできる
+  let count = 0; await b.route('**/gcal/**', async (x) => (x.request().method() === 'PATCH' && ++count === 2 ? x.abort() : x.continue())); await press(GO); await said(b, 'もう一度押すと、続きからできます'); await said(b, '3日のうち、1日は終わっています'); await b.unroute('**/gcal/**'); await shot(b, 'move-d3-stuck'); await press('やめておく')
+  await b.reload(); await button(b, 'イベント').click(); await list.first().waitFor(); await badge('朝の会', 10, '途中で止まりました'); await goto('朝の会', 10); await said(b, '前の「日にち・時間・名前を直す」が、途中で止まっています'); assert.equal(await button(b, '中止する').count(), 0); await shot(b, 'move-d4-rest')
+  await ask(); await said(b, '前に頼んだ内容を、下に入れておきました'); assert.equal(await dialog.getByLabel('始まり').inputValue(), '10:30'); await allowGoogle(b, () => press(GO)); const [many, body] = await told(); assert.equal(many, '「朝の会」の時間が変わりました'); await b.waitForTimeout(200); await shot(b, 'move-d5-letter')
+  { const open = dialog.locator('.post-foot .btn'); assert.equal(await open.innerText(), `${jp(3)}の予定を見る`); await open.click(); const peek = b.frameLocator('.ad-peek').locator('#event-sheet'); await peek.locator('h2').first().waitFor(); assert.ok((await peek.innerText()).includes(jp(3)), 'ボタンの日と、開く日がちがう'); await button(b, '便りにもどる').click() }
+  assert.deepEqual(['asa', 'asa-2', 'asa-3'].map((uid) => times(real(uid)).map((t) => t.slice(11)).join()), Array(3).fill('10:30,12:00')); assert.ok(body.includes('10時30分〜12時'), body); await untold(); await settled(); await load()
+  for (const n of [3, 10, 16]) assert.match(await badge('朝の会', n, '紹介あり'), /10時30分〜12時/); assert.doesNotMatch((await list.allInnerTexts()).join(), /途中で止まりました/)
+  step('何日分もまとめて直せる。途中で止まっても、続きからできる')
+
+  // 名前だけなら、便りは聞かない。くり返しの会は、その回だけ
+  await goto('書く会', 9); await ask(); await fill({ name: '書く会（特別）' }); assert.equal(await dialog.getByText('直したあとに、てわたし便りで').count(), 0); await press(GO); await said(b, '直しました。1〜2分で、サイトに出ます'); assert.equal(await dialog.count(), 0); await settled()
+  assert.deepEqual([2, 9, 16].map((n) => real('kaku', n).summary), ['書く会', '書く会（特別）', '書く会'])
+  // くり返しの会の1回を、別の日へ。ほかの回とまざらない。便りのボタンで、動いた回が開く
+  await goto('書く会（特別）', 9); await ask(); await fill({ n: 16 }); await said(b, 'この日には、同じくり返しの会がもうあるので、動かせません'); await fill({ n: 11 }); await press(GO); await told(); await dialog.locator('.post-foot .btn').click(); const peek = b.frameLocator('.ad-peek').locator('#event-sheet'); await peek.locator('h2').first().waitFor(); assert.ok((await peek.innerText()).includes(jp(11)), await peek.innerText()); await button(b, '便りにもどる').click()
+  await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled(); const news = (await article()).find(([t]) => t.includes('書く会'))
+  for (const loaded of [false, true]) { if (loaded) await load(); const site = await open(wide, news[1]); await site.getByRole('link', { name: `${jp(11)}の予定を見る` }).click(); await site.locator('dialog[open] h2').waitFor(); await site.waitForTimeout(600); const sheet = await site.locator('dialog[open]').innerText(); assert.ok(sheet.includes(jp(11)) && /書く会（特別）/.test(sheet), sheet); await site.close(); r = await close(await look()); assert.equal(has(r.rows, '書く会'), 3) }
+  await badge('書く会', 2, '紹介あり'); await badge('書く会（特別）', 11, '紹介あり')
+  step('くり返しの会は、その回だけが動く。便りのボタンも、動いた回を開く')
+  // 動かしたばかりで、サイトの読みこみが前のまま。いま下げると前の日に残るので、待ってもらう
+  late.on = true; await goto('書く会', 2); await ask(); await fill({ n: 5 }); await press(GO); await told(); await untold(); await settled(); await badge('書く会', 5, '紹介あり')
+  const writes = gcal.writes; await goto('書く会', 5); await button(b, '下書きに戻す').click(); await press('下書きに戻す'); await said(b, '日にちを動かしたばかりで'); assert.equal(gcal.writes, writes); await leave(); late.on = false; await load()
+  await lower('書く会', 5); r = await close(await look()); assert.equal(has(r.rows, '書く会'), 2)
+  step('動かした会を、読みこみの前に下げない。前の日に、残らない')
+  }
+  if (part('E')) {
+  // カレンダーを直せない人。何も変わらない
+  gcal.role = 'reader'; await goto('昼の会', 3); await moveTo({ n: 5 }, async () => { await press(GO); await said(b, 'このまま進めますか？'); await allowGoogle(b, () => press('このまま直す')) }); granted = true; await said(b, '図書館のGoogleカレンダーを直せません'); assert.equal(gcal.writes, 0); gcal.role = 'owner'; assert.doesNotMatch(await plainStore('plans'), /hiru/)
+  // 書きこみが断られたら、元のまま
+  await press('やめておく'); await leave(); await badge('昼の会', 3, '紹介あり')
+  // 画面を開いたあとに、ミューズが直した。新しい内容を見せてから進む
+  await goto('朝の会', 3); Object.assign(real('asa'), { description: '公開：する\n空き：残りわずか\n\nミューズの新しい文。', edits: 5, edited: soon() }); await moveTo({ n: 6 }); await said(b, 'カレンダーが、先に直されています'); await b.waitForTimeout(200); await shot(b, 'move-e1-changed'); const n = gcal.writes; await press('もどって、直す'); assert.equal(gcal.writes, n); await press(GO); await press('このまま直す'); await told(); assert.match(real('asa').description, /^公開：する\n空き：残りわずか\n\nミューズの新しい文。$/); assert.equal(real('asa').day, iso(6))
+  // とじるだけなら、下書きは残る
+  await dialog.press('Escape').catch(() => {}); await b.keyboard.press('Escape'); await said(b, '便りの下書きは、「てわたし便り」の一覧に残っています'); await settled(); await load(); assert.equal((await letters()).filter((t) => /朝の会.*下書き|下書き.*朝の会/.test(t)).length, 1)
+  r = await close(await look(`#${links['朝の会']}`)); assert.match(r.text, /ミューズの新しい文。/); assert.ok(r.text.includes(jp(6)))
+  step('直せない人は、何も変わらない。先に直されていたら、見せてから進む。とじても、便りの下書きは残る')
+
+  // 元の日に戻すと、いらなくなった便りの下書きは消える
+  await goto('朝の会', 6); await moveTo({ n: 3 }); await said(b, '「残りわずか」の会です'); await press('このまま直す'); await said(b, '前に作ったお知らせの下書きは、いらなくなったので消しました'); await settled(); await load(); assert.equal((await letters()).filter((t) => t.includes('朝の会')).length, 0)
+  // 中止。便りを投稿して、開催に戻すと「開催します」をすすめる
+  await goto('朝の会', 3); await button(b, '中止する').click(); await press('中止する'); let [title, text] = await told(); assert.equal(title, '「朝の会」中止のお知らせ'); await said(b, 'サイトに「中止になりました」と出ています'); await b.waitForTimeout(200); await shot(b, 'move-e2-cancel')
+  await dialog.locator('.post-foot .btn').click(); await b.frameLocator('.ad-peek').getByText('この日の会は、中止になりました').first().waitFor(); await button(b, '便りにもどる').click(); await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled()
+  await goto('朝の会', 3); await goPublic('開催に戻す'); [title, text] = await told(); assert.equal(title, '「朝の会」は、開催します'); await b.waitForTimeout(200); await shot(b, 'move-e3-back'); await press('新しく出す'); await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled(); await load(); assert.equal((await article()).filter(([t]) => t.includes('朝の会')).length, 2); await badge('朝の会', 3, '紹介あり')
+  // 中止を知らせないで、開催に戻したときは、聞かない
+  await goto('書く会', 16); await button(b, '中止する').click(); await press('中止する'); await told(); await untold(); await settled(); await goto('書く会', 16); await goPublic('開催に戻す'); await said(b, '開催に戻しました'); assert.equal(await dialog.count(), 0); await settled()
+  step('中止のあとも便りを聞く。開催に戻すと、知らせてあったときだけ「開催します」をすすめる')
+
+  // 便りだけ保存できなかった。会は直っていて、文は画面に残る
+  await goto('書く会', 2); await ask(); await fill({ from: '16:30' }); await b.route('**/documents:commit*', async (x) => (/"news"/.test(x.request().postData() || '') ? x.abort() : x.continue())); await press(GO); [title] = await told(); assert.equal(title, '「書く会」の時間が変わりました'); await press('てわたし便りに投稿する'); await said(b, '会は、もう直っています'); await b.unroute('**/documents:commit*'); await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled()
+  step('便りだけ失敗しても、会は直っている。もう一度押すと投稿できる')
+
+  // スマホ。「…」から直して、便りまで
+  const m = await open(mobile, `${root}admin/`); await login(m, 'editor@example.com'); await button(m, 'イベント').click(); await events(m).filter({ hasText: '昼の会' }).click(); await field(m).waitFor(); await button(m, '日にち・時間・名前を直す').first().scrollIntoViewIfNeeded(); await fits(m, '書く画面'); const box = m.locator('.ad-dialog')
+  await menu(m, '日にち・時間・名前を直す', ''); await box.getByLabel('日にち').fill(iso(9)); await fits(m, '直す窓'); await m.waitForTimeout(300); await shot(m, 'move-e4-phone'); await box.getByRole('button', { name: GO }).click(); await said(m, 'このまま進めますか？'); await allowGoogle(m, () => box.getByRole('button', { name: 'このまま直す' }).click())
+  await said(m, 'てわたし便りで、伝えなくて大丈夫ですか？'); await fits(m, '便りの窓'); await m.waitForTimeout(300); await shot(m, 'move-e5-phone'); await box.locator('.post-foot .btn').scrollIntoViewIfNeeded(); await box.locator('.post-foot .btn').click(); await m.frameLocator('.ad-peek').getByRole('heading', { name: '昼の会' }).waitFor(); await m.waitForTimeout(300); await shot(m, 'move-e6-phone'); await button(m, '便りにもどる').click(); await box.getByRole('button', { name: 'てわたし便りに投稿する' }).click(); await said(m, '投稿しました')
+  step('スマホでも、直して、便りまで出せる')
+  }
+
+  if (part('F')) {
+  const seat = (name) => b.getByRole('group', { name: 'この日の空き' }).getByRole('button', { name, exact: true }).getAttribute('aria-pressed')
+  // 管理画面で紹介を出したあとに、ミューズが直した。日にちだけ動かしても、ミューズの文に戻る。前の文で上書きしない
+  await goto('朝の会', 3); await field(b).getByText('つぎの文章です。').click(); await b.keyboard.press(LINE_END); await b.keyboard.type('管理画面の文。'); await b.getByRole('group', { name: 'この日の空き' }).getByRole('button', { name: '残りわずか' }).click(); await goPublic('更新する', first); await said(b, '同じ内容になりました'); assert.match(real('asa').description, /空き：残りわずか[\s\S]*管理画面の文。/)
+  Object.assign(real('asa'), { description: '公開：する\n空き：あり\n\nミューズの新しい文。', edits: 9, edited: soon() }); await load()
+  await goto('朝の会', 3); await said(b, 'ミューズの新しい文。'); assert.equal(await seat('残りわずか'), 'false'); await moveTo({ n: 5 }); await told(); await untold(); await settled(); await load()
+  await goto('朝の会', 5); await said(b, 'ミューズの新しい文。'); assert.doesNotMatch(await field(b).innerText(), /管理画面の文/); assert.equal(await seat('出さない'), 'true'); await goPublic('更新する'); await said(b, '同じ内容になりました'); assert.match(real('asa').description, /ミューズの新しい文。/); assert.doesNotMatch(real('asa').description, /管理画面の文|残りわずか/)
+  step('動かしたあとも、ミューズが直した文と空きのまま。前の文で上書きしない')
+
+  // 下書きの会の名前にしても、その紹介は外に出ない
+  await lower('書く会', 2); await goto('書く会', 9); await button(b, '下書きに戻す').click(); await press('この日から先の全部（2日）'); await press('下書きに戻す'); await said(b, '下書きに戻しました'); await settled(); await load()
+  await goto('昼の会', 3); await ask(); await fill({ name: '書く会' }); assert.equal(await dialog.getByText('もう紹介があります').count(), 0); await press(GO); await said(b, '直しました'); assert.match(real('hiru').description, /昼の紹介です。/); assert.doesNotMatch(real('hiru').description, /書く会の紹介/); assert.equal(real('hiru').summary, '書く会'); await settled(); await load()
+  step('下書きの会と同じ名前に直しても、下書きの紹介は、カレンダーにもサイトにも出ない')
+
+  // 中止を投稿 → 下書きに戻す → 公開する。このときも「開催します」をすすめる
+  await goto('朝の会', 10); await button(b, '中止する').click(); await press('中止する'); await told(); await press('てわたし便りに投稿する'); await said(b, '投稿しました'); await settled()
+  await goto('朝の会', 10); await button(b, '下書きに戻す').click(); await said(b, '下書きにしました'); await settled(); await goto('朝の会', 10); await goPublic('公開する'); const [title] = await told(); assert.equal(title, '「朝の会」は、開催します'); await untold(); await settled(); await load(); await badge('朝の会', 10, '紹介あり')
+  step('中止のお知らせを出した会は、下書きにしてから公開しても「開催します」をすすめる')
+
+  // js/event-data.js に書いてある、この日だけのお知らせと空き。日にちを動かすと、いっしょに動く
+  files['js/event-data.js'] = `${readFileSync('../js/event-data.js', 'utf8')}\nwindow.TEWATASHI_EVENTS.unshift({ match: '前からの会', blocks: [{ type: 'text', text: 'ファイルの紹介です。' }], dates: { '${iso(12)}': { status: '満席', blocks: [{ type: 'note', text: '今月のテーマは冬です。' }] } } });`
+  await b.reload(); await button(b, 'イベント').click(); await list.first().waitFor(); r = await look(); assert.match(r.rows.find((t) => t.includes('前からの会')), /満席/); await r.page.locator('#event-list .ev-open', { hasText: '前からの会' }).first().click(); const first12 = new URL(r.page.url()).hash; await close(r)
+  await goto('前からの会', 12); await said(b, '今月のテーマは冬です。'); await ask(); await fill({ n: 9, from: '13:00', to: '14:00' }); await allowGoogle(b, async () => { await press(GO); await press('このまま直す') }); await told(); await untold(); await settled()
+  for (const loaded of [false, true]) { if (loaded) await load(); r = await close(await look(first12)); for (const t of [jp(9), '今月のテーマは冬です。', '前からの紹介です。']) assert.ok(r.text.includes(t), `${t}：${r.text}`); assert.match(r.rows.find((t) => t.includes('前からの会')), /満席/) }
+  step('ファイルに書いてある、この日だけのお知らせも、新しい日に移る')
+
+  // 何日も続く会を、カレンダーで動かした。前のアドレスで、新しい日が開く
+  const days = (n) => ({ day: iso(n), start: { date: iso(n) }, end: { date: iso(n + 2) } }); gcal.events.push({ ...show('tabi', '合宿の会', 20, '10:00', '12:00', '泊まりの会です。'), ...days(20) }); await load(); r = await look(); await r.page.locator('#event-list .ev-open', { hasText: '合宿の会' }).first().click(); const was = new URL(r.page.url()).hash; await close(r); assert.match(was, new RegExp(iso(20)))
+  Object.assign(real('tabi'), { ...days(25), edited: soon(), edits: 3 }); await load(); r = await close(await look(was)); assert.match(r.text, /合宿の会/); assert.ok(r.text.includes(jp(25)), r.text)
+  step('何日も続く会が動いても、前のアドレスで開く')
+
+  // 同じ窓で、続きからもう一度。先に終わった日を、ほかの人が直したとは言わない
+  await goto('朝の会', 5); await ask(); await fill({ from: '10:30', to: '12:00' }); await press('この日から先の全部（3日）'); let count = 0; await b.route('**/gcal/**', async (x) => (x.request().method() === 'PATCH' && ++count === 2 ? x.abort() : x.continue())); await press(GO); await said(b, 'もう一度押すと、続きからできます'); await b.unroute('**/gcal/**')
+  await press(GO); const [again, body] = await told(); assert.equal(again, '「朝の会」の時間が変わりました'); for (const n of [5, 10, 16]) assert.ok(body.includes(jp(n)), body); assert.equal((await dialog.locator('.post-foot .btn').innerText()), `${jp(5)}の予定を見る`); await untold(); await settled()
+  assert.deepEqual(['asa', 'asa-2', 'asa-3'].map((uid) => times(real(uid)).map((t) => t.slice(11)).join()), Array(3).fill('10:30,12:00'))
+  step('途中で止まっても、同じ窓で続きができる')
+
+  // 投稿したときに、ちょうど自動の読みこみが終わった。「投稿しました」は、消えずに読める
+  let go; late.hold = new Promise((ok) => { go = ok }); await goto('朝の会', 5); await moveTo({ from: '11:00' }); await told()
+  await b.evaluate(() => { window.seen = []; setInterval(() => window.seen.push([performance.now(), document.querySelector('.ad-toast')?.innerText || '']), 50) })
+  await press('てわたし便りに投稿する'); await said(b, '投稿しました'); go(); late.hold = null; await settled(); await b.getByText('更新しました', { exact: true }).waitFor()
+  const told5 = (await b.evaluate(() => window.seen)).filter(([, t]) => t.startsWith('投稿しました')).map(([t]) => t); assert.ok(told5.at(-1) - told5[0] > 4000, `「投稿しました」が、すぐ消えた ${told5.at(-1) - told5[0]}`)
+  step('「投稿しました」の知らせは、自動の読みこみが終わっても、読めるあいだ残る')
   }
 
   assert.deepEqual(problems, [])

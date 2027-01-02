@@ -283,7 +283,7 @@ try {
   for (const width of [1000, 1239, 1240, 1280]) { await b.setViewportSize({ width, height: 800 }); await fits(b, `イベント ${width}`); if (width >= 1240) assert.ok((await b.locator('.ad-stage .sheet').boundingBox()).x >= 196, `左の説明が切れる ${width}`) }
   await b.waitForTimeout(200); await shot(b, 'pc-6-event')
   // 下へ送っても、書いている欄の案内が見えている
-  assert.deepEqual(await b.locator('.ad-label b').allInnerTexts(), ['カレンダーから自動', dayOnly(2), 'この会の紹介'])
+  assert.deepEqual(await b.locator('.ad-label b').allInnerTexts(), ['日にち・時間・名前', dayOnly(2), 'この会の紹介'])
   await b.locator('.ad-stage').evaluate((e) => { const zone = e.querySelector('.is-all').getBoundingClientRect(); e.scrollTop += zone.top + 60 }); await b.waitForTimeout(100)
   const guide = await b.locator('.is-all .ad-label > div').boundingBox(); assert.ok(guide.y >= 0 && guide.y < 60, `案内が見えない ${guide.y}`); await shot(b, 'pc-13-scroll')
   // この日だけのお知らせも、本文と同じ道具で書ける
@@ -295,7 +295,7 @@ try {
   await theDay(b).scrollIntoViewIfNeeded(); await b.waitForTimeout(300); await shot(b, 'pc-9-day')
   await button(b, 'プレビュー').click(); await b.locator('.ad-preview h3.post-big').waitFor(); await b.locator('.ad-preview figure img').waitFor(); await button(b, '編集に戻る').click()
   await field(b).locator('p').first().click(); await said(b, '「この会の紹介」に足す'); await b.keyboard.press('End'); await b.keyboard.type('書き足しました。')
-  await button(b, '絵と色を変える').click(); await button(b, '赤').click(); await button(b, 'tea-time').click(); await b.waitForTimeout(400); await shot(b, 'pc-5-pick'); await button(b, '決める').click()
+  await button(b, '絵と色を変える').click(); await button(b, '赤').click(); for (const name of ['yoga', 'music', 'heart']) { await button(b, name).click(); await b.locator(`.post-cover img[src*=person-${name}]`).evaluate((e) => e.decode()) } await shot(b, 'pc-5-new'); await button(b, 'tea-time').click(); await b.waitForTimeout(400); await shot(b, 'pc-5-pick'); await button(b, '決める').click()
   await button(b, '主催者のInstagram').click(); await b.getByLabel('ボタンの文字').fill('申し込む'); await button(b, '決める').click()
   await b.waitForTimeout(200); await shot(b, 'pc-7-event')
   await save(b); await said(b, '下書きに保存しました')

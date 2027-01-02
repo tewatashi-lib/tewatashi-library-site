@@ -53,6 +53,7 @@ const showShelf = () => {
   const DAY = 864e5;
   const $ = (id) => document.getElementById(id);
   const onlySheet = !$('next-label'); // 「てわたしを借りる」
+  const framed = location.protocol === 'about:'; // 管理画面の中で見ているとき。アドレスがないので、変えられない
 
   // 見ている人の場所に関係なく、日本時間で数える
   const now = new Date(Date.now() + 9 * 3600e3);
@@ -128,6 +129,8 @@ const showShelf = () => {
         managed: e.managed, // 「公開：する」で書いた予定
         edited: e.edited, // カレンダーで最後に直した時刻（秒）
         uid: e.uid, // カレンダーの予定の番号
+        series: Boolean(e.series), // くり返しの予定
+        from: e.from || '', // くり返しの会で、ほかの日から動かした回の、元の日
         first, // カレンダーの説明を使う。管理画面であとから直していたら、そちらを使う
         note: e.note,
         saved: { status: e.status, today: e.today },
@@ -271,7 +274,7 @@ ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(pos
     $('sheet-body').innerHTML = `<div class="post-cover">${look.person}</div><article class="post">${body}</article>`;
     if (!sheet.open) {
       // スマホの「戻る」で、窓だけを閉じられるようにする。記事のアドレスから直接来たときは足さない
-      if (!CHECK && !history.state?.sheet && !location.hash.startsWith('#event-')) history.pushState({ sheet: true }, '');
+      if (!CHECK && !framed && !history.state?.sheet && !location.hash.startsWith('#event-')) history.pushState({ sheet: true }, '');
       sheet.showModal();
     }
     $('sheet-body').scrollTop = 0;
@@ -287,7 +290,7 @@ ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(pos
 <h2 id="sheet-title">${esc(infoOf(event.title)?.title || event.title)}</h2>
 ${hallOf(x)}${postBody(x, n)}`);
     // 記事ごとにアドレスを持たせて、そのまま送れるようにする。「てわたしを借りる」の # は、画面の切り替えに使うので変えない
-    if (!onlySheet) history.replaceState(history.state, '', `#event-${iso(x)}-${event.key || n + 1}`);
+    if (!onlySheet && !framed) history.replaceState(history.state, '', `#event-${event.from || iso(x)}-${event.key || n + 1}`);
   };
   // アドレスの最後の部分から、どの予定かを探す。前のアドレスの番号（その日の何番目か）でも開ける
   const placeOf = (x, name) => {
@@ -297,16 +300,24 @@ ${hallOf(x)}${postBody(x, n)}`);
       notices.filter((e) => e.day === iso(x) && !e.event).sort((a, b) => a.n - b.n).forEach((e) => order.splice(e.n, 0, null));
       return order[Number(name) - 1];
     }
-    const has = (day) => eventsOf(day).findIndex((e) => e.key === name);
-    if (has(x) >= 0) return { x, n: has(x) };
+    const at = (day, test = () => true) => eventsOf(day).findIndex((e) => e.key === name && test(e));
+    const on = (day, test) => (day !== undefined && at(day, test) >= 0 ? { x: day, n: at(day, test) } : null);
+    const find = (test) => on(allDays.find((day) => at(day, test) >= 0), test);
+    // その日の会、その日から動いた回、その日へ動いてきた回の順に探す
+    const here = on(x, (e) => !e.from) || find((e) => e.from === iso(x)) || on(x);
+    if (here) return here;
     if (notices.some((e) => e.day === iso(x) && linkKey(e.uid) === name)) return null;
-    // 日にちが変わった会は、新しい日を出す
-    const moved = allDays.find((day) => has(day) >= 0);
-    return moved === undefined ? null : { x: moved, n: has(moved) };
+    // 日にちが変わった会は、新しい日を出す。くり返しの会の、ちがう回は開かない
+    return find((e) => !e.series);
+  };
+  const openLink = (x, name) => {
+    const place = placeOf(x, name);
+    if (place) openPost(place.x, place.n);
+    else openGone(x);
   };
   const openGone = (x) => openSheet(x, 0, `
-<h2 id="sheet-title">この会は、いま載せていません</h2>
-<p>日にちが変わったか、準備をしているところです。これからのイベントは、「開館日・イベント」で見られます。</p>
+<h2 id="sheet-title">${x < today ? 'この会の日は、過ぎました' : 'この会は、いま載せていません'}</h2>
+<p>${x < today ? '' : '日にちが変わったか、準備をしているところです。'}これからのイベントは、「開館日・イベント」で見られます。</p>
 <div class="post-foot">${outside(ASK.url, ASK.label, 'btn')}</div>`);
 
   // 管理画面（admin/）が、いま出ている内容を知るための入口。サイトでは使わない
@@ -314,6 +325,7 @@ ${hallOf(x)}${postBody(x, n)}`);
   const calendarOf = (e) => ({ uid: e.uid || '', calendar: { status: e.saved?.status || '', today: e.saved?.today || '', note: e.note || '' } });
   window.TEWATASHI_PAGE = {
     sameName,
+    baseOf: (title) => fileOf(title)?.match || '', // 名前から見つかる、js/event-data.js の紹介
     countOf: (x) => eventsOf(x).length,
     eventOf: (x, n) => {
       const event = eventsOf(x)[n];
@@ -328,11 +340,12 @@ ${hallOf(x)}${postBody(x, n)}`);
         if (e.first) dates[iso(day)] = { status: e.saved.status, blocks: dayBlocks(day, e) }; // 「中止になりました」は、空きの言葉ではないので入れない
       });
       return {
-        x, n, day: iso(x), date: fullLabel(x), time: event.time, minutes: event.minutes, key: event.key, state: event.state, notice: event.notice, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
+        x, n, day: iso(x), date: fullLabel(x), time: event.time, minutes: event.minutes, key: event.key, from: event.from || '', state: event.state, notice: event.notice, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
         managed: Boolean(event.managed), first: event.first, edited: event.edited || 0, ...calendarOf(event), base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
-        post: postOf(event), dates, twin, others: others.map(({ day, i, e }) => ({ day: iso(day), n: i, key: e.key, date: fullLabel(day), time: e.time, minutes: e.minutes, name: e.title, managed: Boolean(e.managed), edited: e.edited || 0, ...calendarOf(e) })),
+        post: postOf(event), dates, twin, others: others.map(({ day, i, e }) => ({ day: iso(day), n: i, key: e.key, from: e.from || '', date: fullLabel(day), time: e.time, minutes: e.minutes, name: e.title, managed: Boolean(e.managed), first: e.first, edited: e.edited || 0, ...calendarOf(e) })),
       };
     },
+    open: (day, name) => openLink(Date.parse(day), name), // 予定のアドレスを開いたときと、同じ窓を出す
     // 一覧（これから130日）に出ない日の下書きも探せるようにする
     placeOfNotice: (id) => {
       const notice = notices.find((e) => e.id === id);
@@ -391,9 +404,7 @@ ${hallOf(x)}${postBody(x, n)}`);
     const link = location.hash.match(/^#event-(\d{4}-\d\d-\d\d)-(\w+)$/);
     const x = link ? Date.parse(link[1]) : NaN;
     if (Number.isNaN(x)) return;
-    const place = placeOf(x, link[2]);
-    if (place) openPost(place.x, place.n);
-    else if (x >= today) openGone(x);
+    openLink(x, link[2]);
   };
   window.addEventListener('hashchange', openFromHash, { signal });
   // 公開前の確認用。サイトに出したときと、同じ窓で見せる

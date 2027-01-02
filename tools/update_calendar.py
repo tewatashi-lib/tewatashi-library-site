@@ -293,6 +293,12 @@ def build(ics, today, known=()):
             note = note_for(e, title, notes)
             if note:
                 event["note"] = note
+            # くり返しの予定。ちがう回を開かないようにするため
+            if e["rrule"] or e["replaces"]:
+                event["series"] = True
+            # くり返しの予定で、ほかの日から動かした回の、元の日。前の日のアドレスから、新しい日を開くため
+            if e["replaces"] and e["replaces"].date() != e["start"].date():
+                event["from"] = e["replaces"].date().isoformat()
             shown.append(event)
             named[n] = len(shown) - 1
         if shown:

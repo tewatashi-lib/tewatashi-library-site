@@ -70,7 +70,6 @@ window.TEWATASHI_EVENTS = [
   {
     match: 'ヘッドセラピー',
     person: 'hammock',
-    title: 'ヘッドセラピー・アクセスバーズ',
     blocks: [
       { type: 'text', text: '本を選ぶあいまに、頭をほぐしてもらえる体験です。' },
       { type: 'text', text: 'ヘッドセラピーは、頭にやさしくふれて、頭皮をゆるめます。強くもむことはありません。お子さんを抱っこしたままでも受けられます。' },

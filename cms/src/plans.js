@@ -47,11 +47,14 @@ export function noticesOf(plans, calendar, now) {
   const today = new Date(now + JST).toISOString().slice(0, 10), name = window.TEWATASHI_POST.plainName
   return plans.flatMap((p) => {
     const view = JSON.parse(p.viewJson), source = JSON.parse(p.sourceJson), at = secondsOf(p.updatedAt), late = now / 1000 - at > LATE
-    const look = (kind) => Object.entries(calendar).flatMap(([day, d]) => (d[kind] || []).filter((e) => e.uid === p.uid && (!p.series || day === p.day || e.from === p.day)).map((e) => ({ day, e })))[0]
+    const look = (kind) => Object.entries(calendar).flatMap(([day, d]) => (d[kind] || []).filter((e) => e.uid === p.uid && (!p.series || (view.origin ? (e.from || day) === view.origin : day === p.day || e.from === p.day))).map((e) => ({ day, e })))[0]
     const shown = look('events'), base = { id: p.id, uid: p.uid, day: p.day, series: p.series, held: p.held, n: p.n, at, past: p.day < today }
     const renewed = shown && shown.e.edited > at + 60 // 下げたあとに、カレンダーで直された
     if (p.step === 'doing' && shown) return [{ ...base, day: shown.day, held: true, state: '', event: shown.e, stuck: p.state }]
+    if (p.state === 'live' && p.step === 'doing') return base.past ? [] : [{ ...base, held: true, state: '', event: view, stuck: p.state }]
     if (p.state === 'live') {
+      // 日にち・時間・名前を直したあと、サイトの読みこみが前のままのあいだは、直した内容を出しておく
+      if (view.moved && !late && !base.past && shown && shown.e.edited < view.edited) return [{ ...base, held: true, state: '', event: { ...shown.e, ...view }, waiting: true, ...(p.series && { was: shown.day }) }]
       const here = shown || (calendar[p.day]?.events || []).some((e) => name(e.title) === name(view.title))
       return here || late || base.past ? [] : [{ ...base, held: true, state: '', event: view, waiting: true }]
     }
@@ -77,7 +80,7 @@ const AHEAD = 128 // 何日先まで作れるか。サイトに並ぶ長さ（js
 export const addDays = (day, n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10)
 export const lastDay = (today) => addDays(today, AHEAD)
 export const minutesOf = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
-const timeText = (m) => `${Math.floor(m / 60)}時${m % 60 ? `${m % 60}分` : ''}`
+export const timeText = (m) => `${Math.floor(m / 60)}時${m % 60 ? `${m % 60}分` : ''}`
 export const timeOf = ({ from, to }) => `${timeText(minutesOf(from))}〜${timeText(minutesOf(to))}` // サイトでの時間の書き方（js/home.js の span と同じ）
 // 会の名前を、サイトに出る形にそろえる。余分な空白や、からのカッコは取る（tools/update_calendar.py の public_title と同じ）
 export const nameOf = (name) => name.replace(/[(（]\s*[)）]/g, '').replace(/\s+/g, ' ').replace(/^[ 　・、]+|[ 　・、]+$/g, '')
@@ -106,9 +109,11 @@ export function wrongPlace({ name, day, from, to }, today) {
 // いまサイトに出ている予定（1時間ごとの読みこみ）とくらべて、知らせること。mine は、この会のためにおさえてある予定の番号
 export function nearby({ day, from, to }, calendar, mine = '') {
   const d = calendar[day] || {}, out = d.closed ? ['この日は、図書館のお休みの日です。'] : []
+  // サイトに出ている会は、自分の予約をのぞいてくらべる
+  const mineAt = (d.events || []).findIndex((e) => mine && e.uid === mine), busy = mineAt >= 0 && d.uses ? d.uses.filter((u) => u.event !== mineAt).map((u) => u.time) : d.busy
   const own = (d.kept || []).filter((e) => e.uid === mine).map((e) => String(e.time))
   const over = (list, label) => (list || []).filter((t) => !own.includes(String(t)) && minutesOf(from) < t[1] && t[0] < minutesOf(to)).forEach((t) => out.push(`${label}（${spanOf(t)}）と、時間が重なっています。`))
-  if (from && to) { over(d.busy, 'ほかの予約'); over(d.hold, '仮の予約') }
+  if (from && to) { over(busy, 'ほかの予約'); over(d.hold, '仮の予約') }
   return out
 }
 // 記録の形。old があれば、その会の日にち・時間・名前を直したもの

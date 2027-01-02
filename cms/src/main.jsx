@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { login, logout, messageOf, watchAll, watchEditor } from './cms'
 import { usingEmulators } from './firebase'
 import { EventEditor, EventHome } from './Events'
+import LetterDialog from './LetterDialog'
 import { NewsEditor, NewsHome } from './News'
 import { readKey, updateNow } from './update'
 import './admin.css'
@@ -36,6 +37,7 @@ function Site() {
   const [tab, setTab] = useState('news')
   const [open, setOpen] = useState(null) // { key, kind, item, event, sameName, adopt }
   const [toast, setToast] = useState('')
+  const [waiting, setWaiting] = useState('') // 自動の読みこみの知らせ。「投稿しました」などが出ているあいだは、消えるまで待つ
   const [gate, setGate] = useState(null) // 「カレンダーを読みこむ」の鍵。入れていないときは、ボタンを出さない
   const [updating, setUpdating] = useState(false)
   const [todo, setTodo] = useState(0) // 紹介がまだのイベントの数
@@ -43,8 +45,9 @@ function Site() {
   useEffect(() => { readKey().then(setGate, () => {}) }, [])
   // quiet は、カレンダーを書きかえたあとに、自動で動かすとき
   const refresh = async (quiet) => {
+    const tell = quiet ? setWaiting : setToast
     setUpdating(true); if (!quiet) setToast('Googleカレンダーを取りに行っています。1〜2分かかります')
-    try { await updateNow(gate); setFresh((n) => n + 1); setToast(usingEmulators ? '更新しました' : '更新しました。1〜2分で、サイトに出ます') } catch (e) { setToast(quiet ? `カレンダーの読みこみが終わりませんでした。1時間ごとの更新で、サイトに出ます。（${e.message}）` : e.message) } finally { setUpdating(false) }
+    try { await updateNow(gate); setFresh((n) => n + 1); tell(usingEmulators ? '更新しました' : '更新しました。1〜2分で、サイトに出ます') } catch (e) { tell(quiet ? `カレンダーの読みこみが終わりませんでした。1時間ごとの更新で、サイトに出ます。（${e.message}）` : e.message) } finally { setUpdating(false) }
   }
   const dirty = useRef(false)
   const top = useRef(0)
@@ -55,6 +58,7 @@ function Site() {
     return () => window.removeEventListener('beforeunload', guard)
   }, [])
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 5000); return () => clearTimeout(t) }, [toast])
+  useEffect(() => { if (!toast && waiting) { setToast(waiting); setWaiting('') } }, [toast, waiting])
   // スマホのキーボードが出たとき、下の道具をその上に置く
   useEffect(() => {
     const view = window.visualViewport
@@ -66,7 +70,9 @@ function Site() {
   const start = (next) => { top.current = window.scrollY; dirty.current = false; setToast(''); setOpen({ key: crypto.randomUUID(), ...next }); window.scrollTo(0, 0) }
   // want は、作ったり直したりしたばかりの会。一覧に出てきたら、そのまま開く
   const [want, setWant] = useState(null)
-  const back = (message = '', { reload, want: next = null } = {}) => { if (reload && gate) refresh(true); dirty.current = false; setOpen(null); setWant(next && { ...next, message }); setToast(message); requestAnimationFrame(() => window.scrollTo(0, top.current)) }
+  const [letter, setLetter] = useState(null) // 会を直したり中止したりしたあとの、便りの窓
+  const [peek, setPeek] = useState(null) // 便りのボタンで開く予定
+  const back = (message = '', { reload, want: next = null, letter: told = null } = {}) => { if (reload && gate) refresh(true); dirty.current = false; setOpen(null); setLetter(told); setWant(next && { ...next, message }); setToast(message); requestAnimationFrame(() => window.scrollTo(0, top.current)) }
 
   const of = (kind) => ({ items: data.items.filter((d) => d.kind === kind), live: data.live.filter((d) => d.kind === kind) })
   const common = { onBack: () => back(), onDone: back, reloads: Boolean(gate), onDirty: (v) => { dirty.current = v }, say: setToast }
@@ -76,7 +82,7 @@ function Site() {
   else if (open?.kind === 'event') {
     const { items } = of('event')
     const item = open.adopt || open.item
-    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} published={of('event').live.find((d) => d.id === item?.id)} plans={data.plans} around={open.around} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
+    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} published={of('event').live.find((d) => d.id === item?.id)} lives={of('event').live} news={of('news').items} plans={data.plans} around={open.around} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
   }
   return <>
     {!open && <aside className="ad-side">
@@ -86,7 +92,8 @@ function Site() {
     </aside>}
     {body}
     {data && <div hidden={Boolean(open) || tab !== 'news'}><NewsHome {...of('news')} say={setToast} onOpen={(item) => start({ kind: 'news', item })} /></div>}
-    {data && <EventHome fresh={fresh} want={want} onMade={back} {...of('event')} plans={data.plans} say={setToast} hidden={Boolean(open) || tab !== 'event'} onCount={setTodo} refresh={gate && (() => refresh(false))} updating={updating} onOpen={(event, sameName, item, around) => { start({ kind: 'event', event, sameName, item: item || null, around }); if (want) { setWant(null); setToast(want.message) } }} />}
+    {data && <EventHome fresh={fresh} want={want} peek={peek} onPeeked={() => setPeek(null)} onMade={back} {...of('event')} plans={data.plans} say={setToast} hidden={Boolean(open) || tab !== 'event'} onCount={setTodo} refresh={gate && (() => refresh(false))} updating={updating} onOpen={(event, sameName, item, around) => { start({ kind: 'event', event, sameName, item: item || null, around }); if (want) { setWant(null); setToast(want.message) } }} />}
+    {letter && !open && <LetterDialog {...letter} onPeek={setPeek} onEdit={(item) => { setLetter(null); setTab('news'); start({ kind: 'news', item }) }} onClose={(message) => { setLetter(null); setToast(message) }} />}
     {toast && <p className="ad-toast" role="status" onClick={() => setToast('')}>{toast}</p>}
   </>
 }

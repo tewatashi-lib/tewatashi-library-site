@@ -62,6 +62,9 @@ export function Preview({ blocks }) {
   return <div className="ad-preview" onClickCapture={(e) => { if (e.target.closest('a')) e.preventDefault() }} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+// カレンダーにいま入っている内容。コピーできるように見せる
+export const OldText = ({ date, now }) => <div><p><b>{date}の、いまのカレンダー</b></p><textarea className="ad-old" readOnly aria-label={`${date}のカレンダー`} value={[`空き：${now.status || 'あり'}`, now.today && `この日のお知らせ：${now.today}`, now.body && `\n${now.body}`].filter(Boolean).join('\n')} onFocus={(e) => e.target.select()} /></div>
+
 // 押すとどうなるかを、ボタンのすぐ下にいつも出しておく
 export function Act({ label, note, className = '', disabled, onClick }) {
   const id = useId()

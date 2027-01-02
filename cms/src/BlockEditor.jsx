@@ -34,26 +34,29 @@ const card = createReactBlockSpec({ type: 'card', propSchema: { url: { default: 
     return <div className="post-card ad-card" contentEditable={false}><b>{title || host}</b>{text && <span>{text}</span>}<small>{host}</small>{image && <img src={image} alt="" referrerPolicy="no-referrer" />}<button type="button" onClick={() => editCard.get(editor)?.(block)}>直す</button></div>
   },
 })
+// 記事の下のボタン。会を直したときの便りに、自動で入る（letter.js）。ここでは、直すか消すかだけ
+const button = createReactBlockSpec({ type: 'button', propSchema: { label: { default: '' }, url: { default: '' } }, content: 'none' }, {
+  render: ({ block, editor }) => <div className="post-foot ad-button" contentEditable={false}><span className="btn">{block.props.label}</span><button type="button" onClick={() => editCard.get(editor)?.(block)}>直す</button></div>,
+})
 // 書いているあいだは、動画の1枚目だけを見せる
 const video = createReactBlockSpec({ type: 'video', propSchema: { video: { default: '' } }, content: 'none' }, {
   render: ({ block }) => <div className="post-video ad-video" contentEditable={false}><img src={`https://i.ytimg.com/vi/${block.props.video}/hqdefault.jpg`} alt="YouTubeの動画" /><i aria-hidden="true">▶</i></div>,
 })
-const schema = BlockNoteSchema.create({
-  blockSpecs: {
-    paragraph: defaultBlockSpecs.paragraph,
-    heading: createHeadingBlockSpec({ levels: [2, 3], defaultLevel: 3, allowToggleHeadings: false }),
-    bulletListItem: defaultBlockSpecs.bulletListItem,
-    numberedListItem: defaultBlockSpecs.numberedListItem,
-    quote: defaultBlockSpecs.quote,
-    divider: defaultBlockSpecs.divider,
-    video: video(),
-    table: defaultBlockSpecs.table,
-    notice: notice(),
-    photo: photo(),
-    card: card(),
-  },
-  styleSpecs: { bold: defaultStyleSpecs.bold },
-})
+const blockSpecs = {
+  paragraph: defaultBlockSpecs.paragraph,
+  heading: createHeadingBlockSpec({ levels: [2, 3], defaultLevel: 3, allowToggleHeadings: false }),
+  bulletListItem: defaultBlockSpecs.bulletListItem,
+  numberedListItem: defaultBlockSpecs.numberedListItem,
+  quote: defaultBlockSpecs.quote,
+  divider: defaultBlockSpecs.divider,
+  video: video(),
+  table: defaultBlockSpecs.table,
+  notice: notice(),
+  photo: photo(),
+  card: card(),
+}
+const styleSpecs = { bold: defaultStyleSpecs.bold }
+const schema = BlockNoteSchema.create({ blockSpecs, styleSpecs }), withButtons = BlockNoteSchema.create({ blockSpecs: { ...blockSpecs, button: button() }, styleSpecs })
 const dictionary = { ...ja, placeholders: { ...ja.placeholders, default: 'ここに続きを書く', emptyDocument: 'ここに本文を書く', heading: '小見出し', bulletListItem: 'リスト', numberedListItem: '番号リスト', quote: '引用する文章' } }
 const emptyRow = () => ({ cells: [[], []] })
 const icon = (d) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
@@ -71,16 +74,16 @@ const KINDS = [
   ['divider', '区切り線', 'M3 12h18M7 6h10M7 18h10'],
   ['paragraph', '文章', 'M4 6h16M4 11h16M4 16h10'],
 ]
-const ALONE = ['table', 'photo', 'card', 'video', 'divider'] // 中に文章を書かないもの
+const ALONE = ['table', 'photo', 'card', 'video', 'button', 'divider'] // 中に文章を書かないもの
 const isBlank = (block) => block.type === 'paragraph' && !block.content.length
 
 const DragMenu = () => <DragHandleMenu><RemoveBlockItem>消す</RemoveBlockItem></DragHandleMenu>
 const Side = (props) => <SideMenu {...props} dragHandleMenu={DragMenu} />
 
-// host は、「本文に足す」のボタンを出す場所（右の欄）。small のときは、画面の下の帯に出す
-export default function BlockEditor({ placeholder, initialContent, onChange, editable, host, small, hidden }) {
+// host は、「本文に足す」のボタンを出す場所（右の欄）。small のときは、画面の下の帯に出す。buttons は、記事の下のボタンを使う画面（てわたし便り）
+export default function BlockEditor({ buttons, placeholder, initialContent, onChange, editable, host, small, hidden }) {
   const paste = useRef(null)
-  const editor = useCreateBlockNote({ schema, pasteHandler: ({ event, defaultPasteHandler }) => paste.current(event) || defaultPasteHandler(), dictionary: placeholder ? { ...dictionary, placeholders: { ...dictionary.placeholders, emptyDocument: placeholder } } : dictionary, initialContent: initialContent?.length ? initialContent : undefined })
+  const editor = useCreateBlockNote({ schema: buttons ? withButtons : schema, pasteHandler: ({ event, defaultPasteHandler }) => paste.current(event) || defaultPasteHandler(), dictionary: placeholder ? { ...dictionary, placeholders: { ...dictionary.placeholders, emptyDocument: placeholder } } : dictionary, initialContent: initialContent?.length ? initialContent : undefined })
   const last = useRef(JSON.stringify(editor.document))
   const picker = useRef(null)
   const target = useRef(null) // 写真とリンクカードを入れる場所
@@ -90,7 +93,7 @@ export default function BlockEditor({ placeholder, initialContent, onChange, edi
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const now = useEditorState({ editor, selector: ({ editor: e }) => ({ type: e.getTextCursorPosition().block.type, big: e.getTextCursorPosition().block.props.level === 2, bold: Boolean(e.getActiveStyles().bold) }) })
-  useEffect(() => { editCard.set(editor, (block) => setCardForm({ id: block.id, title: block.props.title, url: block.props.url, was: block.props.url, image: Boolean(block.props.image), had: Boolean(block.props.image) })) }, [editor])
+  useEffect(() => { editCard.set(editor, (block) => setCardForm(block.type === 'button' ? { id: block.id, kind: 'button', title: block.props.label, url: block.props.url } : { id: block.id, title: block.props.title, url: block.props.url, was: block.props.url, image: Boolean(block.props.image), had: Boolean(block.props.image) })) }, [editor])
 
   // いまの行の下に足す。いまの行が空なら、そこを使う。書いてある文章は変えない
   const place = (block, at) => {
@@ -175,7 +178,10 @@ export default function BlockEditor({ placeholder, initialContent, onChange, edi
     if (cardForm.kind === 'video' && !youtubeId(url)) return setCardForm({ ...cardForm, error: 'YouTubeの動画のアドレスを入れてください。' })
     const title = cardForm.title.trim()
     setError('')
-    if (!cardForm.id) putLink(url, target.current, title)
+    if (cardForm.kind === 'button') {
+      if (!title) return setCardForm({ ...cardForm, error: 'ボタンの文字を入れてください。' })
+      editor.updateBlock(cardForm.id, { props: { label: title, url } })
+    } else if (!cardForm.id) putLink(url, target.current, title)
     else {
       const moved = url !== cardForm.was // ちがうページにしたら、説明と写真も調べ直す
       editor.updateBlock(cardForm.id, { props: { url, title, ...((moved || !cardForm.image) && { image: '' }), ...(moved && { text: '' }) } })
@@ -248,9 +254,10 @@ export default function BlockEditor({ placeholder, initialContent, onChange, edi
       {link.error && <p className="ad-warn" role="alert">{link.error}</p>}
       <button className="ad-wide ad-go">リンクを付ける</button><button type="button" className="ad-wide ad-quiet" onClick={() => setLink(null)}>やめる</button>
     </form></Dialog>}
-    {cardForm && <Dialog title={cardForm.kind === 'video' ? '動画' : 'リンクカード'} onCancel={() => setCardForm(null)}><form onSubmit={saveCard}>
+    {cardForm && <Dialog title={{ video: '動画', button: 'ボタン' }[cardForm.kind] || 'リンクカード'} onCancel={() => setCardForm(null)}><form onSubmit={saveCard}>
       <label className="ad-field">{cardForm.kind === 'video' ? 'YouTubeのアドレス' : 'アドレス'}<input type="url" inputMode="url" placeholder="https://" autoFocus value={cardForm.url} onChange={(e) => setCardForm({ ...cardForm, url: e.target.value, error: '' })} /></label>
-      {cardForm.kind !== 'video' && <><label className="ad-field">ページの名前<input value={cardForm.title} maxLength={200} placeholder="空なら、自動で入ります" onChange={(e) => setCardForm({ ...cardForm, title: e.target.value })} /></label>
+      {cardForm.kind === 'button' && <label className="ad-field">ボタンの文字<input value={cardForm.title} maxLength={40} onChange={(e) => setCardForm({ ...cardForm, title: e.target.value, error: '' })} /></label>}
+      {!['video', 'button'].includes(cardForm.kind) && <><label className="ad-field">ページの名前<input value={cardForm.title} maxLength={200} placeholder="空なら、自動で入ります" onChange={(e) => setCardForm({ ...cardForm, title: e.target.value })} /></label>
         {cardForm.had && <label className="ad-check"><input type="checkbox" checked={cardForm.image} onChange={(e) => setCardForm({ ...cardForm, image: e.target.checked })} />写真を出す</label>}
         <p className="ad-hint">名前・説明・写真は、外のサービス（microlink）にアドレスを送って調べます。</p></>}
       {cardForm.error && <p className="ad-warn" role="alert">{cardForm.error}</p>}

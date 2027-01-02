@@ -16,6 +16,8 @@ window.TEWATASHI_POST = (() => {
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
       .replace(/\n/g, '<br>');
+  // このサイトの中のページは、同じ画面で開く。記事のページ（news/番号.html）でも、上から数えたアドレスで開ける
+  const HOME = 'https://tewatashi-lib.com/';
   const BLOCK = {
     text: (b) => `<p>${rich(b.text)}</p>`,
     h: (b) => `<h3${b.big ? ' class="post-big"' : ''}>${esc(b.text)}</h3>`,
@@ -29,6 +31,7 @@ window.TEWATASHI_POST = (() => {
     image: (b) =>
       `<figure><img src="${esc(b.src)}" alt="${esc(b.alt || '')}"${b.w ? ` width="${b.w}" height="${b.h}"` : ''}>${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`,
     card: (b) => `<a class="post-card" href="${esc(b.url)}" target="_blank" rel="noopener"><b>${esc(b.title)}</b>${b.text ? `<span>${esc(b.text)}</span>` : ''}<small>${esc(new URL(b.url).hostname)}</small>${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</a>`,
+    button: (b) => `<div class="post-foot">${b.url.startsWith(HOME) ? `<a class="btn" href="${esc(b.url.slice(HOME.length) || './')}">${esc(b.label)}</a>` : outside(b.url, b.label, 'btn')}</div>`,
   };
   // リンクカードの写真は、相手のサイトのもの。なくなっていたら、文字だけのカードにする
   window.document?.addEventListener('error', (e) => { if (e.target.matches?.('.post-card > img')) e.target.remove(); }, true);
@@ -279,6 +282,7 @@ ${coverHtml(n.image)}
    * 管理画面で「下書きに戻す」「中止する」とした予定（notices）を、カレンダーの内容に重ねる。1時間ごとの更新を待たずに、サイトを変えるため
    *   { uid, day, series, held, n, at }  series はくり返しの予定。held は、場所をおさえたまま。n は、その日の何番目だったか。at は、変えた時刻（秒）
    *   event があれば、その日に置く。サイトでは中止の会（state: 'cancelled'）だけ。管理画面では下書きも
+   *   was は、管理画面で日にちを動かしたばかりの、くり返しの会の、前の日
    */
   const withNotices = (calendar, notices) => {
     if (!notices?.length) return calendar;
@@ -293,7 +297,7 @@ ${coverHtml(n.image)}
       return opened[day];
     };
     [...notices].sort((a, b) => a.n - b.n).forEach((notice) => {
-      const found = Object.keys(days).filter((day) => (!notice.series || day === notice.day) && days[day].events?.some((e) => e.uid === notice.uid));
+      const found = Object.keys(days).filter((day) => (!notice.series || day === (notice.was || notice.day)) && days[day].events?.some((e) => e.uid === notice.uid));
       // 中止のあとに、カレンダーで元に戻されていたら、出す
       if (notice.state === 'cancelled' && found.some((day) => days[day].events.find((e) => e.uid === notice.uid).edited > notice.at + 60)) return;
       found.forEach((day) => {
@@ -331,5 +335,5 @@ ${coverHtml(n.image)}
     return days;
   };
 
-  return { esc, keepMerge, markOf, photoNo, linkKey, plainName, withNotices, readNote, writeNote, oneLine, tidy, settingOf, ASK, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
+  return { HOME, esc, keepMerge, markOf, photoNo, linkKey, plainName, withNotices, readNote, writeNote, oneLine, tidy, settingOf, ASK, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
 })();

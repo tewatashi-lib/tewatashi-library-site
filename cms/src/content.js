@@ -42,7 +42,7 @@ function cleanInline(items) {
   })
 }
 const cellOf = (cell) => cleanInline(Array.isArray(cell) || typeof cell === 'string' ? cell : cell?.content)
-const TYPES = ['paragraph', 'heading', 'bulletListItem', 'numberedListItem', 'table', 'notice', 'quote', 'photo', 'card', 'video', 'divider']
+const TYPES = ['paragraph', 'heading', 'bulletListItem', 'numberedListItem', 'table', 'notice', 'quote', 'photo', 'card', 'video', 'button', 'divider']
 const size = (n) => (Number.isInteger(n) && n > 0 && n < 10000 ? n : 0)
 const line = (s, limit) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trim()
 
@@ -62,6 +62,9 @@ export function cleanBlocks(input) {
         if (url) out.push({ type: 'card', props: { url, title: line(item.props.title, 200), text: line(item.props.text, 200), image: safeUrl(item.props.image) } })
       } else if (item.type === 'video') {
         if (VIDEO_ID.test(item.props?.video)) out.push({ type: 'video', props: { video: item.props.video } })
+      } else if (item.type === 'button') {
+        const label = line(item.props?.label, EVENT.label), url = safeUrl(item.props?.url)
+        if (label && url) out.push({ type: 'button', props: { label, url } })
       } else if (item.type === 'divider') {
         out.push({ type: 'divider' })
       } else {
@@ -117,6 +120,8 @@ export function siteBlocks(blocks) {
       out.push({ type: 'card', url: block.props.url, title: block.props.title || new URL(block.props.url).hostname, ...(block.props.text && { text: block.props.text }), ...(block.props.image && { image: block.props.image }) })
     } else if (block.type === 'video') {
       out.push({ type: 'video', id: block.props.video })
+    } else if (block.type === 'button') {
+      out.push({ type: 'button', label: block.props.label, url: block.props.url })
     } else if (block.type === 'divider') {
       out.push({ type: 'line' })
     } else {
@@ -229,7 +234,7 @@ export function eventDraftOf(form, blocks, today, publish = true) {
     if (day >= today && (status || written)) days[day] = { ...(status && { status }), ...(written && { blocks: own }) } // 終わった日の分は消す
   })
   if (!publish && form.seen) { const { day, ...seen } = form.seen; days[day] = { ...days[day], seen } }
-  const body = numberPhotos(cleanBlocks(blocks), form.photoSeq)
+  const body = numberPhotos(cleanBlocks(blocks).filter((b) => b.type !== 'button'), form.photoSeq) // 紹介のボタンは、buttons のほう
   const bodyJson = JSON.stringify(body.blocks)
   const daysJson = JSON.stringify(days)
   if (bodyJson.length > MAX.body || daysJson.length > MAX.body) throw new Error('文章が長すぎます。')

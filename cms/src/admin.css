@@ -269,7 +269,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   .ad-side-right section + :is(.ad-set, section) { margin-top: 16px; padding-top: 14px; }
   .ad-side-right h2 { margin-bottom: 8px; }
   .ad-side-right .ad-tiles button { height: 62px; }
+  .ad-side-right .ad-fix { display: none; } /* 同じボタンと説明が、左の紙の、日にちの下にもある */
 }
+.post .ad-fix-note { display: none; margin: 8px 0 0; }
+@media (max-height: 880px), (max-width: 999px) { .post .ad-fix-note { display: block; } }
 .ad-downs .ad-danger { border-color: #a93511; color: #a93511; }
 :is(.ad-lost, .ad-downs) button:hover:not(:disabled) { background: #f3f0e6; }
 .ad-dialog .ad-after { margin-top: 18px; }
@@ -300,7 +303,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ad-dialog h2 { margin: 0 0 10px; font-size: 20px; line-height: 1.6; }
 .ad-dialog p { margin: 0 0 12px; line-height: 1.7; }
 .ad-dialog .ad-wide { min-height: 48px; white-space: normal; }
+.ad-dialog .ad-stick { position: sticky; bottom: 12px; box-shadow: 0 0 0 6px #fff, 0 14px 0 6px #fff; } /* 窓が長くても、いちばん大事なボタンが見える */
 .ad-old { box-sizing: border-box; width: 100%; height: 140px; padding: 10px; border: 1px solid #77756c; border-radius: 6px; }
+.ad-text { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #c9c4b4; border-radius: 7px; background: #fff; line-height: 1.8; resize: none; }
+.ad-text[rows='1'] { padding-block: 8px; }
+.ad-text:read-only { background: #f6f4ec; }
+.ad-dialog .ad-done { padding: 12px 16px; border-radius: 7px; background: #33322e; color: #fff; font-weight: 700; }
+.ad-dialog .post-foot { margin-top: 8px; }
+.ad-dialog .ad-field > .ad-seg:first-child { margin-top: 0; }
+.ad-dialog .post-foot .btn { min-height: 58px; border: 2px solid #1c1c1a; border-radius: 6px; white-space: normal; }
+.ad-peek { display: block; width: 100%; height: min(640px, calc(100dvh - 210px)); border: 1px solid #d8d2c0; border-radius: 6px; background: #fffdf6; }
+.post .ad-button { align-items: center; margin: 0; }
+.ad-button button { min-height: 36px; padding: 0 12px; border: 1px solid #c9c4b4; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
 .ad-tones { display: flex; gap: 8px; margin-bottom: 14px; }
 .ad-dialog .ad-tones button { flex: 1; background: var(--c, #fff); color: var(--t, #1c1c1a); }
 .ad-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 46dvh; padding: 4px; overflow: auto; }

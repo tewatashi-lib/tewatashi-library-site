@@ -114,6 +114,20 @@ test('イベントの紹介：決めた形だけを、最新の下書きのま�
   const createdAt = (await getDoc(doc(db, 'drafts', ID))).data().createdAt
   await assertFails(setDoc(doc(db, 'drafts', ID), d({ createdAt }))) // 古い画面
 })
+test('会の日にちや名前を変える：公開中の紹介は、名前と日にちのところだけを直せる', async () => {
+  const db = editor(), ref = doc(db, 'published', ID), at = (days) => JSON.stringify(days)
+  const first = { kind: 'event', title: '会', names: ['会'], base: '', tone: 'red', person: 'tea-time', bodyJson: '[]', buttonsJson: '[]', daysJson: '{}', revision: 1, createdAt: serverTimestamp() }
+  const put = (d, p) => { const b = writeBatch(db); if (d) b.update(doc(db, 'drafts', ID), d); if (p) b.update(ref, p); return b.commit() }
+  await assertSucceeds(both(db, { ...first, updatedAt: serverTimestamp(), updatedBy: 'ed' }, { ...first, publishedAt: serverTimestamp(), showAt: serverTimestamp() }))
+  const turned = { names: ['会', 'あたらしい会'], daysJson: at({ '2026-09-01': { status: '満席', blocks: [] } }), revision: 2 }
+  await assertSucceeds(put({ ...turned, updatedAt: serverTimestamp(), updatedBy: 'ed' }, turned))
+  // 中身・公開した時刻・番号だけを、いっしょに変えることはできない
+  for (const patch of [{ title: 'ほかの題' }, { bodyJson: '[1]' }, { publishedAt: serverTimestamp() }, { showAt: serverTimestamp() }, { tone: 'blue' }, { extra: 1 }]) await assertFails(put(null, { names: turned.names, ...patch }))
+  await assertFails(put(null, { revision: 3 })); await assertFails(put(null, { names: [] }))
+  for (const other of [anon(), as('no', google('no@example.com'))]) await assertFails(updateDoc(doc(other, 'published', ID), { daysJson: '{}' }))
+  // 記事（てわたし便り）には使えない
+  const N = 'n'.repeat(20); await assertSucceeds(both(db, draft(), live(), N)); await assertFails(updateDoc(doc(db, 'published', N), { revision: 1, names: ['a'] }))
+})
 test('予約：その日時まで、編集者のほかはだれも読めない', async () => {
   const db = editor(), later = Timestamp.fromMillis(Date.now() + 8000) // パソコンが混んでいても、先に過ぎないように
   await assertFails(both(db, draft(), live({ showAt: Timestamp.fromMillis(Date.now() - 60e3) }))) // 前の日時にはできない

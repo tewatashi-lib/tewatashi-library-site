@@ -1,10 +1,11 @@
 import { GoogleAuthProvider, reauthenticateWithPopup } from 'firebase/auth'
 import { auth, usingEmulators } from './firebase'
-import { conflictOf, descriptionOf, hiddenDescription, readDescription, reopened, seenOf, staleTimes, writtenIn } from './description'
-import { newId, overlapsOf, placeOfEvent, placeText } from './plans'
+import { conflictOf, descriptionOf, hiddenDescription, isSeen, readDescription, reopened, seenOf, staleTimes, writtenIn } from './description'
+import { isMarked, movedEvent, timeShown, titleOf } from './move'
+import { CLOSED, newId, overlapsOf, placeOfEvent, placeText } from './plans'
 
 // 管理画面で直した紹介を、Googleカレンダーの「説明」にも書く。ふだん触るのは「公開：する」の予定の説明だけ
-// 「下書きに戻す」「中止する」「公開する」のときは、題名を変えたり、予定を消したり、入れ直したりする
+// 「下書きに戻す」「中止する」「公開する」のときは、題名を変えたり、予定を消したり、入れ直したりする。「日にち・時間・名前を直す」では、同じ予定を動かす
 const CALENDAR = 'p2oun943nrm6ou4m2naldssl7g@group.calendar.google.com' // tools/update_calendar.py と同じカレンダー
 const API = `${usingEmulators ? new URL('../gcal', window.location.href).href : 'https://www.googleapis.com/calendar/v3'}/calendars/${encodeURIComponent(CALENDAR)}/events`
 const KEEP = 50 * 60e3 // Googleの許可は1時間で切れる
@@ -40,7 +41,7 @@ async function ask(token, path, options = {}) {
   if (missing?.includes(r.status)) return null // なくてもよいものを探すとき
   const reason = JSON.stringify(await r.json().catch(() => ''))
   const refuse = (text) => Object.assign(new Error(text), { refused: true }) // カレンダーは、たしかに変わっていない
-  if (r.status === 412) throw refuse('書きこむ直前に、カレンダーが直されました。もう一度押してください。')
+  if (r.status === 412) throw Object.assign(refuse('書きこむ直前に、カレンダーが直されました。もう一度押してください。'), { clash: true })
   if (r.status === 401) { pass = null; throw refuse(`Googleの許可が切れました。もう一度押してください。${SAFE}`) }
   if (/SERVICE_DISABLED|accessNotConfigured/.test(reason)) throw refuse(`Google側で、カレンダーを使う設定がまだ終わっていません。${SAFE}`)
   if (/insufficientPermissions|SCOPE_INSUFFICIENT/.test(reason)) { pass = null; throw refuse(`カレンダーを直す許可が入っていません。もう一度押して、確認画面でカレンダーの項目にチェックを入れてください。${SAFE}`) }
@@ -50,16 +51,27 @@ async function ask(token, path, options = {}) {
 const NO_RIGHT = `このアカウントでは、図書館のGoogleカレンダーを直せません。カレンダーの持ち主のアカウントでログインするか、持ち主から「予定の変更」の権限で共有してもらってください。${SAFE}`
 
 // その日の予定を読む。くり返しの予定なら、その日の1回だけになる
-async function find(token, { uid, day }) {
+async function find(token, { uid, day, from }) {
   const next = new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10)
   const query = new URLSearchParams({ iCalUID: uid, singleEvents: 'true', timeMin: `${day}T00:00:00+09:00`, timeMax: `${next}T00:00:00+09:00` })
   const { accessRole, items = [] } = await ask(token, `?${query}`)
   if (!['owner', 'writer'].includes(accessRole)) throw new Error(NO_RIGHT)
-  return items[0] && shape(items[0])
+  // くり返しの会で、ほかの日から動かした回と同じ日に重なっていたら、元の日で見分ける
+  const item = items.find((e) => items.length > 1 && originOf(e) === (from || day)) || items[0]
+  return item && shape(item)
 }
-const shape = (item) => ({ id: item.id, etag: item.etag, series: Boolean(item.recurringEventId), source: { summary: item.summary || '', description: item.description || '', start: item.start, end: item.end }, ...readDescription(item.description) })
+const originOf = ({ originalStartTime: t }) => (t ? placeOfEvent(t, t).day : '')
+const shape = (item) => ({ id: item.id, etag: item.etag, series: Boolean(item.recurringEventId), origin: originOf(item), updated: Date.parse(item.updated) || 0, source: { summary: item.summary || '', description: item.description || '', start: item.start, end: item.end }, ...readDescription(item.description) })
 const JSON_TYPE = { 'Content-Type': 'application/json' }
 const change = (token, { id, etag }, body) => ask(token, `/${encodeURIComponent(id)}?sendUpdates=none`, { method: 'PATCH', headers: { ...JSON_TYPE, 'If-Match': etag }, body: JSON.stringify(body) })
+// くり返しの会は、1日分を書くと、ほかの日の版の番号も変わることがある。中身が見たときのままなら、新しい番号でもう一度書く
+async function steady(token, now, work) {
+  try { return await work(now) } catch (e) {
+    const item = e.clash && await ask(token, `/${encodeURIComponent(now.id)}`, { missing: [404, 410] }), next = item && item.status !== 'cancelled' && shape(item)
+    if (!next || JSON.stringify(next.source) !== JSON.stringify(now.source)) throw e
+    return work(next)
+  }
+}
 
 // 前の予定を書きかえるときの日時。終日だった予定を時間つきに変えられるように、使わないほうを空にする
 const timeFor = (t) => (t.date ? { date: t.date, dateTime: null } : { date: null, dateTime: t.dateTime, ...(t.timeZone && { timeZone: t.timeZone }) })
@@ -192,24 +204,62 @@ export async function prepareLower(targets, rest) {
   const ready = await Promise.all(targets.map(async (t) => {
     const now = await find(token, t)
     const done = !now || now.hidden // もう下がっている
-    if (done && t.plan?.step !== 'doing') throw new Error(now ? `${t.date}の予定は、カレンダーで「公開：しない」になっています。一覧の「カレンダーを読みこむ」を押して、確かめてください。` : `カレンダーに、${t.date}のこの予定が見つかりません。日にちが変わったか、消されています。一覧の「カレンダーを読みこむ」を押して、確かめてください。`)
+    if (done && (t.plan?.step !== 'doing' || t.plan.state === 'live')) throw new Error(now ? `${t.date}の予定は、カレンダーで「公開：しない」になっています。一覧の「カレンダーを読みこむ」を押して、確かめてください。` : `カレンダーに、${t.date}のこの予定が見つかりません。日にちが変わったか、消されています。一覧の「カレンダーを読みこむ」を押して、確かめてください。`)
     return {
       ...t, now: done ? null : now,
-      write: (held) => (held
+      write: (held) => steady(token, now, (now) => (held
         ? change(token, now, { summary: HOLD, description: hiddenDescription(now) }) // だれでも見られるので、会の名前と紹介は残さない
-        : ask(token, `/${encodeURIComponent(now.id)}?sendUpdates=none`, { method: 'DELETE', headers: { 'If-Match': now.etag }, missing: [404, 410] })),
+        : ask(token, `/${encodeURIComponent(now.id)}?sendUpdates=none`, { method: 'DELETE', headers: { 'If-Match': now.etag }, missing: [404, 410] }))),
     }
   }))
-  // 説明が空の日は、下げる日の紹介を引きついでいる。いちばん早い日に写すと、そのあとの日にも出る
-  const texts = new Set(ready.map((t) => t.now?.body).filter(Boolean)), heirs = []
+  return { targets: ready, copy: await heirsOf(token, ready, rest) }
+}
+// 説明が空の日は、ほかの日の紹介を引きついでいる。その日を下げたり、名前を変えたりする前に、残る日へ写す仕事。いちばん早い日に写すと、そのあとの日にも出る
+async function heirsOf(token, leaving, rest) {
+  const texts = new Set(leaving.map((t) => t.now?.body).filter(Boolean)), heirs = []
   for (const r of rest.filter((o) => o.uid && texts.has(o.calendar.note)).sort((a, b) => a.day.localeCompare(b.day))) {
     if (!texts.has(r.calendar.note)) continue
     const now = await find(token, r)
     if (now?.body) { if (now.body === r.calendar.note) texts.delete(now.body); continue }
     if (now && !now.hidden) { heirs.push({ now, body: r.calendar.note }); texts.delete(r.calendar.note) }
   }
-  return {
-    targets: ready,
-    copy: async () => { for (const { now, body } of heirs) await change(token, now, { description: descriptionOf(now, { status: now.status, today: now.today, body }) }) },
-  }
+  return async () => { for (const { now, body } of heirs) await change(token, now, { description: descriptionOf(now, { status: now.status, today: now.today, body }) }) }
+}
+
+/*
+ * サイトに出ている会の、日にち・時間・名前を直す準備。ここでは、まだ何も変えない
+ *   targets [{ uid, day, from, date, name, minutes, managed, known, text, plan }]  直す予定。known は、ここで見ていた内容の一覧
+ *           text は、いまサイトに出ている内容 { status, today, body }（説明に書いてあるものとちがうときだけ）。カレンダーの内容がそのまま出ているなら { inherit }（説明が空のときに出ている紹介）。plan は、前に直したときの記録
+ *   rest    残る日。名前を変えるときに、紹介を写す
+ *   next    { day, time, name, body }  変えないものは入れない。body は、直した先の名前に、もうある紹介
+ * 返すもの：targets のそれぞれに、いまの内容 now・was（日時と名前）、新しい日時 place、画面を開いたあとに直されていたか changed、書く仕事 write()。warnings は、お休みや重なり
+ */
+export async function prepareMove(targets, rest, next) {
+  if (targets.some((t) => !t.uid)) throw new Error('この予定は、まだカレンダーとつながっていません。一覧の「カレンダーを読みこむ」を押して、開き直してください。')
+  const token = await allow(), warnings = []
+  const ready = await Promise.all(targets.map(async (t) => {
+    // 前に直した予定は、番号で探す。サイトの読みこみが古くても、途中で止まっていても、動いた先で見つかる
+    const item = t.plan?.state === 'live' && t.plan.gid && await ask(token, `/${encodeURIComponent(t.plan.gid)}`, { missing: [404, 410] })
+    const now = item && item.status !== 'cancelled' ? shape(item) : await find(token, t), half = t.plan?.state === 'live' && t.plan.step === 'doing'
+    const ours = t.plan?.state === 'live' && t.plan.step === 'done' && JSON.parse(t.plan.viewJson).edited === Math.floor(now?.updated / 1000) // さいごに直したのは、この管理画面
+    if (!now) throw new Error(`カレンダーに、${t.date}のこの予定が見つかりません。日にちが変わったか、消されています。一覧の「カレンダーを読みこむ」を押して、確かめてください。${SAFE}`)
+    if (now.hidden || (t.managed && !now.public)) throw new Error(`${t.date}の予定は、カレンダーで「公開：する」ではなくなっています。一覧の「カレンダーを読みこむ」を押して、確かめてください。${SAFE}`)
+    const was = placeOfEvent(now.source.start, now.source.end), name = titleOf(now.source.summary), minutes = timeShown(now.source, now, now.public), day = next.day || was.day
+    const changed = !half && !ours && (was.day !== t.day || String(minutes) !== String(t.minutes) || name !== t.name || (now.public && !t.known.some((k) => isSeen(now, k))))
+    const items = await others(token, day, now.id)
+    // 前からの書き方の予定は、図書館の日で、知っている名前のときだけサイトに出る。そこから外れるなら、「公開：する」を書き足す
+    const open = !now.public && !isMarked(now.source.summary) && (Boolean(next.name) || !items.some((e) => CLOSED.test(e.summary) || /open ?day|[解開]放/i.test(e.summary)))
+    if (open && now.body) throw new Error(`この会は、前からの書き方で、カレンダーの説明に「公開：する」がありません。説明の文章を出してよいかわからないので、何も変えていません。Googleカレンダーの説明のいちばん上に「公開：する」と書くと、ここで直せるようになります。`)
+    const shown = t.text && 'inherit' in t.text ? { status: now.status, today: now.today, body: now.body || t.text.inherit } : t.text
+    const text = open ? { status: shown?.status || '', today: shown?.today || '', body: '' } : now.public && !changed ? shown : null, body = now.public || open ? next.body : ''
+    const patch = movedEvent(now, now.public, { ...next, open, ...((text || body) && { text: { ...(text || now), ...(body && { body }) } }) })
+    const source = { ...now.source, ...patch }, place = placeOfEvent(source.start, source.end)
+    if (patch.start) overlapsOf(place, items).forEach((w) => warnings.push(targets.length > 1 ? `${t.date.split('（')[0]}：${w}` : w))
+    const later = readDescription(source.description)
+    return {
+      ...t, now, changed, was: { day: was.day, minutes, name }, place: { day, minutes: timeShown(source, later, now.public || open), name: next.name || name }, source, shown: { managed: now.public || open, status: later.status, today: later.today, note: later.body },
+      write: async () => (Object.keys(patch).length ? Date.parse((await steady(token, now, (now) => change(token, now, { ...patch, ...(patch.start && { start: timeFor(patch.start), end: timeFor(patch.end) }) }))).updated) : now.updated || Date.now()),
+    }
+  }))
+  return { targets: ready, warnings: [...new Set(warnings)], copy: next.name ? await heirsOf(token, ready, rest) : async () => {} }
 }

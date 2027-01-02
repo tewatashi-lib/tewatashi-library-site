@@ -29,7 +29,7 @@ export async function copyCalendar() {
 export async function readCalendar() {
   mkdirSync(dirname(CALENDAR), { recursive: true })
   const ics = join(OUT, 'calendar.ics'), line = (s) => s.replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n'), at = (t) => (t.date ? `;VALUE=DATE:${t.date.replaceAll('-', '')}` : `:${new Date(t.dateTime).toISOString().replace(/[-:]|\.\d+/g, '')}`)
-  writeFileSync(ics, gcal.events.map(shape).filter((e) => e.status !== 'cancelled').map((e) => `BEGIN:VEVENT\r\nUID:${e.iCalUID}\r\nDTSTART${at(e.start)}\r\nDTEND${at(e.end)}\r\nSUMMARY:${line(e.summary)}\r\nDESCRIPTION:${line(e.description)}\r\nLAST-MODIFIED:${new Date(Date.parse(e.updated)).toISOString().replace(/[-:]|\.\d+/g, '')}\r\nEND:VEVENT\r\n`).join(''))
+  writeFileSync(ics, gcal.events.map(shape).filter((e) => e.status !== 'cancelled').map((e) => `BEGIN:VEVENT\r\nUID:${e.iCalUID}\r\nDTSTART${at(e.start)}\r\nDTEND${at(e.end)}\r\n${e.originalStartTime ? `RECURRENCE-ID${at(e.originalStartTime)}\r\n` : ''}SUMMARY:${line(e.summary)}\r\nDESCRIPTION:${line(e.description)}\r\nLAST-MODIFIED:${new Date(Date.parse(e.updated)).toISOString().replace(/[-:]|\.\d+/g, '')}\r\nEND:VEVENT\r\n`).join(''))
   await python('u.OUT = pathlib.Path(sys.argv.pop(2)); u.main()', ics, CALENDAR)
 }
 const runs = []
@@ -44,14 +44,15 @@ function github(req, res, update) {
 }
 // Googleカレンダーのかわり。events は [{ uid, day, description, summary, start, end, series, edited（秒） }]。本物のカレンダーには、つながらない
 // writes は書きこんだ数。broken に 'PATCH' などを入れると、その書きこみだけ失敗する。purged なら、消した予定を元に戻せない
-export const gcal = { events: [], role: 'owner', writes: 0, broken: '', purged: false }
+export const gcal = { events: [], role: 'owner', writes: 0, broken: '', purged: false, turns: {} }
 const now = () => Math.floor(Date.now() / 1000)
+const dayOf = (t) => t.date || new Date(Date.parse(t.dateTime) + 9 * 3600e3).toISOString().slice(0, 10)
 function shape(e) {
   e.id ||= `${e.uid}_${e.day}`
   return {
-    id: e.id, iCalUID: e.uid, etag: `"${e.edits || 0}"`, status: e.status || 'confirmed', summary: e.summary || '予定', description: e.description || '',
+    id: e.id, iCalUID: e.uid, etag: `"${e.edits || 0}-${gcal.turns[e.series && e.uid] || 0}"`, status: e.status || 'confirmed', summary: e.summary || '予定', description: e.description || '',
     start: e.start || { dateTime: `${e.day}T10:00:00+09:00` }, end: e.end || { dateTime: `${e.day}T12:00:00+09:00` }, updated: new Date((e.edited || now()) * 1000).toISOString(),
-    ...(e.series && { recurringEventId: e.uid }),
+    ...(e.series && { recurringEventId: e.uid, originalStartTime: (e.origin ||= e.start || { dateTime: `${e.day}T10:00:00+09:00` }) }),
   }
 }
 const spanOf = (e) => { const { start, end } = shape(e), ms = (t) => Date.parse(t.dateTime || `${t.date}T00:00:00+09:00`); return [ms(start), ms(end)] }
@@ -73,13 +74,15 @@ function calendar(req, res, url) {
     if (req.method === 'POST') {
       if (body.id && !/^[a-v0-9]{5,1024}$/.test(body.id)) return send(400, {})
       if (gcal.events.some((x) => shape(x).id === body.id)) return send(409, {})
-      const made = { uid: `${body.id || `made-${gcal.events.length}`}@google.com`, day: new Date(Date.parse(body.start.dateTime || `${body.start.date}T00:00:00+09:00`) + 9 * 3600e3).toISOString().slice(0, 10), ...body, edited: now() }
+      const made = { uid: `${body.id || `made-${gcal.events.length}`}@google.com`, day: dayOf(body.start), ...body, edited: now() }
       gcal.events.push(made); gcal.writes++
       return send(200, shape(made))
     }
     if (!e || (gone && (gcal.purged || body?.status !== 'confirmed'))) return send(req.method === 'DELETE' ? 410 : 404, {})
     if (req.headers['if-match'] && req.headers['if-match'] !== shape(e).etag) return send(412, {})
     Object.assign(e, req.method === 'DELETE' ? { status: 'cancelled' } : body, { edits: (e.edits || 0) + 1, edited: now() }); gcal.writes++
+    if (e.series) gcal.turns[e.uid] = (gcal.turns[e.uid] || 0) + 1 // くり返しの予定は、1日分を書くと、ほかの日の版の番号も変わる
+    if (body?.start) e.day = dayOf(body.start)
     return req.method === 'DELETE' ? send(204) : send(200, shape(e))
   })
 }
