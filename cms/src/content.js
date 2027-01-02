@@ -55,8 +55,8 @@ export function cleanBlocks(input) {
         if (rows.some((row) => row.cells.length !== 2)) throw new Error('表は2列だけ使えます。左に項目、右に内容を書いてください。')
         out.push({ type: 'table', content: { type: 'tableContent', rows } })
       } else if (item.type === 'photo') {
-        const { image, caption, w, h } = item.props || {}
-        if (PHOTO_ID.test(image)) out.push({ type: 'photo', props: { image, caption: line(caption, 200), w: size(w), h: size(h) } })
+        const { image, caption, w, h, no } = item.props || {}
+        if (PHOTO_ID.test(image)) out.push({ type: 'photo', props: { image, caption: line(caption, 200), w: size(w), h: size(h), ...(size(no) && { no }) } })
       } else if (item.type === 'card') {
         const url = safeUrl(item.props?.url)
         if (url) out.push({ type: 'card', props: { url, title: line(item.props.title, 200), text: line(item.props.text, 200), image: safeUrl(item.props.image) } })
@@ -111,8 +111,8 @@ export function siteBlocks(blocks) {
       const text = oneLine(block.content)
       if (text) out.push({ type: 'h', text, ...(block.props.level === 2 && { big: true }) })
     } else if (block.type === 'photo') {
-      const { image, caption, w, h } = block.props
-      out.push({ type: 'image', src: photoFile(image), alt: caption, caption, ...(w && h ? { w, h } : {}) })
+      const { image, caption, w, h, no } = block.props
+      out.push({ type: 'image', src: photoFile(image), alt: caption, caption, ...(w && h ? { w, h } : {}), ...(no && { no }) })
     } else if (block.type === 'card') {
       out.push({ type: 'card', url: block.props.url, title: block.props.title || new URL(block.props.url).hostname, ...(block.props.text && { text: block.props.text }), ...(block.props.image && { image: block.props.image }) })
     } else if (block.type === 'video') {
@@ -164,10 +164,31 @@ export function draftOf(form, blocks, publish) {
   return draft
 }
 // 公開用の写し。選んでいるほう（外の記事か、自分で書いた本文か）だけを入れる
-export function publishedOf(draft) {
-  if (draft.kind === 'event') return draft
+// days は、イベントで、サイトに出ている日の一覧。下書きの日のお知らせは、公開する写しに入れない
+export function publishedOf(draft, days) {
+  if (draft.kind === 'event') return days ? { ...draft, daysJson: JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(draft.daysJson)).filter(([day]) => days.includes(day)))) } : draft
   const { mode, url, bodyJson, ...rest } = draft
   return { ...rest, url: mode === 'link' ? url : '', bodyJson: mode === 'article' ? bodyJson : '' }
+}
+
+// ---- 公開前の確認用の写し（Firestoreの previews）。リンクを知っている人が読むので、見せるものだけを入れる
+// イベントは、1つの日ごとに1件。place は、その日のカレンダーの内容 { key, day, time, title, auto }。auto は、絵と色を「おまかせ」にしたときのもの（色:絵）
+export function previewOf(data, post, place) {
+  if (data.kind === 'event') {
+    const { key, day, time, title, auto } = place
+    return { kind: 'event', post, key, day, time, title, auto, tone: data.tone, person: data.person, bodyJson: data.bodyJson, buttonsJson: data.buttonsJson, dayJson: JSON.stringify(cleanBlocks(JSON.parse(data.daysJson)[day]?.blocks)) }
+  }
+  const { kind, date, title, text, url, cover, coverX, coverY, coverZoom, bodyJson } = publishedOf(data)
+  return { kind, post, date, title, text, url, cover, coverX, coverY, ...(coverZoom && { coverZoom }), bodyJson }
+}
+// イベントのリンクは、その日が終わる（日本時間の24時）と、自動で止まる
+export const endOf = (day) => Date.parse(day) + 15 * 3600e3
+export const previewPhotos = (p) => photosOf({ ...p, daysJson: JSON.stringify({ day: { blocks: JSON.parse(p.dayJson || '[]') } }) })
+// 読んだ写しを、サイトの形にする
+export function previewItem(d) {
+  if (d.kind !== 'event') return { ...siteItem({ ...d, id: 'preview' }), at: secondsOf(d.updatedAt) }
+  const [tone, person] = d.auto.split(':')
+  return { kind: 'event', key: d.key, day: d.day, time: d.time, title: d.title, tone: d.tone || tone, person: d.person || person, today: siteBlocks(parseBody(d.dayJson)), blocks: siteBlocks(parseBody(d.bodyJson)), buttons: JSON.parse(d.buttonsJson), at: secondsOf(d.updatedAt) }
 }
 
 // ---- イベントの紹介。日にち・時間・名前はGoogleカレンダーのもので、ここでは変えない
@@ -182,6 +203,21 @@ export async function eventId(key) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20)
 }
+// 紹介の写真に、会ごとの番号を付ける。カレンダーには「［写真1：説明］」とだけ書き、この番号で見分ける
+// seq は、これまでに使ったいちばん大きい番号。消した写真の番号は、使い回さない
+export function numberPhotos(blocks, seq = 0) {
+  let last = Math.max(seq || 0, ...blocks.map((b) => (b.type === 'photo' && b.props.no) || 0))
+  const used = new Set()
+  return {
+    blocks: blocks.map((b) => {
+      if (b.type !== 'photo') return b
+      const no = b.props.no && !used.has(b.props.no) ? b.props.no : ++last
+      used.add(no)
+      return { ...b, props: { ...b.props, no } }
+    }),
+    seq: last,
+  }
+}
 // form.seen は { day, 見ていたカレンダーの内容 }。下書きにだけ残し、つぎに開いたとき、カレンダーがあとから直されていないか確かめる
 export function eventDraftOf(form, blocks, today, publish = true) {
   const buttons = form.buttons.filter((b) => b.label.trim() || b.url.trim()).map((b) => ({ label: b.label.trim(), url: safeUrl(b.url) }))
@@ -193,10 +229,11 @@ export function eventDraftOf(form, blocks, today, publish = true) {
     if (day >= today && (status || written)) days[day] = { ...(status && { status }), ...(written && { blocks: own }) } // 終わった日の分は消す
   })
   if (!publish && form.seen) { const { day, ...seen } = form.seen; days[day] = { ...days[day], seen } }
-  const bodyJson = JSON.stringify(cleanBlocks(blocks))
+  const body = numberPhotos(cleanBlocks(blocks), form.photoSeq)
+  const bodyJson = JSON.stringify(body.blocks)
   const daysJson = JSON.stringify(days)
   if (bodyJson.length > MAX.body || daysJson.length > MAX.body) throw new Error('文章が長すぎます。')
-  const draft = { kind: 'event', title: form.title.slice(0, MAX.title), names: form.names, base: form.base, tone: form.tone, person: form.person, bodyJson, buttonsJson: JSON.stringify(buttons), daysJson }
+  const draft = { kind: 'event', title: form.title.slice(0, MAX.title), names: form.names, base: form.base, tone: form.tone, person: form.person, bodyJson, buttonsJson: JSON.stringify(buttons), daysJson, photoSeq: body.seq }
   if (photosOf(draft).length > PHOTOS_MAX) throw new Error(`写真は、1つの会に${PHOTOS_MAX}枚までです。`)
   return draft
 }
@@ -210,6 +247,17 @@ export function siteItem(d) {
   }
   const days = Object.fromEntries(Object.entries(JSON.parse(d.daysJson)).map(([day, v]) => [day, { ...(v.status && { status: v.status }), ...(v.blocks && { blocks: siteBlocks(cleanBlocks(v.blocks)) }) }]))
   return { id: d.id, names: d.names, base: d.base, tone: d.tone, person: d.person, blocks: siteBlocks(parseBody(d.bodyJson)), buttons: JSON.parse(d.buttonsJson), days, ...(d.publishedAt && { at: secondsOf(d.publishedAt) }) }
+}
+
+// 下書きに戻した会と、中止の会のしるしを、サイトの形にする（tools/update_cms.py の read_notice と同じ結果になる）。使えないものは null
+// 下書きの会は、番号（uid）と日にちだけ。名前は、どこにも出さない
+export function noticeOf(d) {
+  if (!d.uid || !/^20\d\d-\d\d-\d\d$/.test(d.day) || !['hidden', 'cancelled'].includes(d.state)) return null
+  const shown = d.state === 'cancelled' && Boolean(d.title)
+  return {
+    uid: d.uid, day: d.day, series: d.series === true, held: d.held === true, n: d.n || 0, at: secondsOf(d.at),
+    ...(shown && { state: 'cancelled', event: { title: d.title, time: d.from >= 0 && d.to > d.from ? [d.from, d.to] : null } }),
+  }
 }
 
 // ---- サイトの形のブロックを、エディタの形に戻す。いま出ている紹介を、続きから直せるようにするため
@@ -240,7 +288,7 @@ export function editorBlocks(site) {
     if (b.type === 'quote') return [{ type: 'quote', content: inlineOf(b.text) }]
     if (b.type === 'line') return [{ type: 'divider' }]
     if (b.type === 'video') return [{ type: 'video', props: { video: b.id } }]
-    if (b.type === 'image') return [{ type: 'photo', props: { image: /^assets\/news\/(\w{20})\.jpg$/.exec(b.src)?.[1], caption: b.caption, w: b.w, h: b.h } }]
+    if (b.type === 'image') return [{ type: 'photo', props: { image: /^assets\/news\/(\w{20})\.jpg$/.exec(b.src)?.[1], caption: b.caption, w: b.w, h: b.h, no: b.no } }]
     if (b.type === 'card') return [{ type: 'card', props: { url: b.url, title: b.title, text: b.text, image: b.image } }]
     if (b.type === 'facts') return [{ type: 'table', content: { type: 'tableContent', rows: b.items.map(([k, v]) => ({ cells: [inlineOf(k), inlineOf(v)] })) } }]
     return []

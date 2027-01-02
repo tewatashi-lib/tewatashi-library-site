@@ -2,12 +2,9 @@
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium } from 'playwright'
 import { addEditor, addKey, DATA, exportNews, gcal, OUT, serve } from '../scripts/serve.mjs'
+import { allowGoogle, asked, browser, button, events, fake, field, fits, LINE_END, login, menu, open, pc, phone, problems, publish, root, save, said, shot, SHOTS, step, sub, theDay } from './tools.mjs'
 
-const SHOTS = process.env.SHOTS
-const LINE_END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
-const root = 'http://127.0.0.1:5191/', sub = `${root}tewatashi-library-site/`
 // 本物のカレンダーは毎時変わるので、試験用の予定を使う
 const DAY = 864e5, start = Math.floor((Date.now() + 9 * 3600e3) / DAY) * DAY
 const dayOnly = (n) => `${Number(iso(n).slice(5, 7))}月${Number(iso(n).slice(8))}日だけ`
@@ -21,76 +18,15 @@ const files = { 'js/calendar-data.js': calendarFile() }
 let failing = false
 // 「いますぐ更新」：カレンダーに足した予定が、ここで初めてサイトのファイルに入る
 const server = await serve(undefined, files, async () => { await new Promise((r) => setTimeout(r, 500)); if (failing) throw new Error('試験の失敗'); files['js/calendar-data.js'] = calendarFile() })
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' })
-const problems = []
-const step = (name) => console.log('OK', name)
-const phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' }
-const pc = { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' }
-// 外のサービスには、つながない。リンクカードの中身（microlink）と、YouTubeのかわり
-const asked = []
-async function fake(context) {
-  await context.route('https://api.microlink.io/**', (r) => {
-    const url = new URL(r.request().url()).searchParams.get('url'); asked.push(url)
-    return r.fulfill(url.includes('/none') ? { status: 429, json: { status: 'fail' } } : { json: { status: 'success', data: { title: '調べた名前', description: 'ページの説明です。', image: { url: 'https://img.example.com/a.jpg' } } } })
-  })
-  await context.route(/^https:\/\/(img\.example\.com|i\.ytimg\.com)\//, (r) => r.fulfill({ path: '../assets/images/photo-cooking.jpg' }))
-  // 手元のログインの窓が使う、飾りの部品。外から読むと、遅いときに押せない
-  await context.route('https://unpkg.com/**', (r) => (r.request().url().endsWith('.js') ? r.fulfill({ contentType: 'text/javascript', body: 'const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => "" : any), set: () => true, apply: () => any, construct: () => any }); window.mdc = any' }) : r.fulfill({ contentType: 'text/css', body: '' })))
-  await context.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'video' }))
-}
-async function open(context, url) {
-  const page = await context.newPage()
-  page.setDefaultTimeout(20000)
-  page.on('pageerror', (e) => problems.push(e.message))
-  page.on('dialog', (d) => d.accept())
-  if (process.env.LOUD) page.on('console', (m) => m.type() === 'error' && console.log('画面:', m.text().slice(0, 600)))
-  await page.goto(url)
-  return page
-}
-async function login(page, email) {
-  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Googleでログイン' }).click()])
-  await popup.getByText('Add new account').waitFor()
-  const known = popup.getByText(email, { exact: true })
-  if (await known.count()) for (let i = 0; i < 100 && !popup.isClosed(); i++) { await known.click({ timeout: 1000 }).catch(() => {}); await page.waitForTimeout(300) }
-  else {
-    // 部品を読み終わる前に押すと、何も起きない。欄が出るまで押す
-    const field = popup.locator('#email-input')
-    for (let i = 0; i < 10 && !(await field.isVisible()); i++) { await popup.getByText('Add new account').click(); await field.waitFor({ timeout: 1000 }).catch(() => {}) }
-    await popup.locator('#email-input').fill(email)
-    await popup.locator('#display-name-input').fill('Test')
-    await popup.locator('#sign-in').click()
-  }
-}
-const button = (page, name) => page.getByRole('button', { name, exact: true })
-const said = (page, text) => page.getByText(text).first().waitFor()
-const shot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` })
-const fits = async (page, where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}：横にはみ出している`)
 const saved = () => (existsSync(DATA) ? readFileSync(DATA, 'utf8') : '')
 const title = (page) => page.locator('.art h1')
 const rows = (page) => page.locator('.ad-list:not(.is-events) button strong')
 const PHOTO = '../assets/images/photo-table.jpg'
-const field = (page) => page.locator('.art .bn-editor, .ad-field-all .bn-editor').first()
-const events = (page) => page.locator('.is-events button.ad-row')
-const theDay = (page) => page.locator('.ad-field-day .bn-editor')
 // 「本文に足す」。スマホは、下の帯から開く
 async function add(page, name) {
   const small = page.locator('.ad-tools .is-main')
   if (await small.isVisible()) await small.click()
   await page.locator('.ad-tiles').getByRole('button', { name, exact: true }).click()
-}
-async function publish(page, name = '公開する') {
-  await page.locator('.ad-bar').getByRole('button', { name }).click()
-  await page.locator('.ad-dialog').getByRole('button', { name }).click()
-  await said(page, name === '更新する' ? '更新しました。' : '公開しました。')
-}
-async function menu(page, name, confirm = name) {
-  await button(page, 'そのほかの操作').click(); await page.locator('.ad-dialog').getByRole('button', { name }).click()
-  if (confirm) await page.locator('.ad-dialog').getByRole('button', { name: confirm, exact: true }).click()
-}
-// 下書き保存。スマホは「…」の中
-async function save(page) {
-  const wide = button(page, '下書き保存')
-  if (await wide.isVisible()) await wide.click(); else await menu(page, '下書き保存', '')
 }
 const gaps = (rows) => rows.map((r) => [r[0] - rows[0][0], ...r.slice(1)])
 // 記事の中の、文字の位置と大きさ。書く画面とサイトで比べる
@@ -160,7 +96,7 @@ try {
   await exportNews(); assert.doesNotMatch(saved(), /書いた記事/); assert.ok(!existsSync(`${OUT}/news`))
   await publish(a)
   await exportNews(); assert.match(saved(), /図書館で、書いた記事2/); assert.doesNotMatch(saved(), /editor@/)
-  assert.equal(readdirSync(`${OUT}/assets/news`).length, 2)
+  assert.equal(readdirSync(`${OUT}/assets/news`).filter((f) => !f.startsWith('share-')).length, 2) // share- は、リンクを送ったときの画像
   step('スマホの幅で、写真の入った記事を書いて公開する（日本語の変換も）')
 
   // ---- サイト。サブフォルダとドメイン直下
@@ -295,13 +231,17 @@ try {
   await field(c).locator('a[href*=inline]').click(); await c.waitForTimeout(200); await save(c); await said(c, '下書きに保存しました'); await field(c).locator('a[href*=inline]').click(); await c.waitForTimeout(200)
   await button(c, '一覧へもどる').click(); await rows(c).filter({ hasText: '新しい道具の記事' }).click(); await field(c).waitFor()
   await title(c).fill('直した道具の記事'); await save(c); await said(c, '下書きに保存しました'); await guest.reload(); await guest.locator('.art h1').getByText('直した道具の記事').waitFor()
+  // プレビューの帯からも、同じリンクを開ける
+  await button(c, 'プレビュー').click(); await button(c, 'リンクで共有').click(); assert.equal(await c.locator('.ad-dialog').getByLabel('確認用のアドレス').inputValue(), secret); await shot(c, 'pc-17-share-dialog')
+  await c.locator('.ad-dialog').getByRole('button', { name: 'とじる', exact: true }).click(); await button(c, '編集に戻る').click(); await field(c).waitFor()
   for (const i of [0, 1]) await c.getByLabel('写真の説明').nth(i).fill('写真の説明')
   await publish(c)
   // 公開中のページを開く。ページができる前も、できたあとも開ける
   await rows(c).filter({ hasText: '直した道具の記事' }).click(); await field(c).waitFor()
   const [opened] = await Promise.all([wide.waitForEvent('page'), menu(c, '公開中のページを開く', '')]); await opened.locator('.art h1').getByText('直した道具の記事').waitFor()
   await opened.close(); await exportNews()
-  await c.reload(); await rows(c).filter({ hasText: '直した道具の記事' }).click(); await field(c).locator('.ad-video').waitFor(); await c.waitForTimeout(500)
+  await c.reload(); const pageThere = c.waitForResponse((x) => /\/news\/20\d{6}-\w+\.html$/.test(x.url())) // 記事のページがあるかの返事を待つ
+  await rows(c).filter({ hasText: '直した道具の記事' }).click(); await field(c).locator('.ad-video').waitFor(); await pageThere; await c.waitForTimeout(500)
   const TOOLS = ['道具のはじめ', '手を洗う', '本を選ぶ', '本は、手から', '線の下', '調べた名前', 'ページの説明', '手で書いた名前']
   const drawnTools = await layout(c.locator('.art'), TOOLS)
   await menu(c, '公開中のページのリンクをコピー', ''); await said(c, 'リンクをコピーしました'); const real = await c.evaluate(() => navigator.clipboard.readText()); assert.match(real, /\/news\/20\d{6}-[a-z0-9]{6}\.html$/)
@@ -385,7 +325,7 @@ try {
   await events(a).filter({ hasText: 'ヨガ' }).click()
   await menu(a, 'ほかの会の紹介を使う', '新しい会'); await said(a, 'スマホで書いた紹介')
   await publish(a, '更新する'); await exportNews(); assert.match(saved(), /"大人の部活\(ヨガ\)"/)
-  await list.filter({ hasText: '新しい会' }).click(); await menu(b, 'カレンダーの内容に戻す'); await said(b, 'サイトに反映しました')
+  await list.filter({ hasText: '新しい会' }).click(); await menu(b, '紹介だけを、カレンダーの内容に戻す'); await said(b, 'サイトに反映しました')
   await exportNews(); assert.doesNotMatch(saved(), /スマホで書いた紹介/); assert.match(saved(), /書き足しました/)
   step('スマホで新しい紹介を書く。ほかの会とつなぐ。カレンダーの内容に戻す')
 
@@ -445,14 +385,11 @@ try {
     Object.assign(e, { status: line('空き').replace('あり', ''), today: line('この日のお知らせ'), note: body.join('\n\n'), edited: now(), ...more }); files['js/calendar-data.js'] = calendarFile()
   }
   const openParty = async () => { await b.reload(); await button(b, 'イベント').click(); await list.filter({ hasText: '新年会' }).first().click(); await field(b).waitFor() }
-  // Googleの確認画面で、ログイン中のアカウントを選ぶ
   const send = async (confirm = true) => {
     await b.locator('.ad-bar').getByRole('button', { name: '更新する' }).click(); await said(b, 'サイトとGoogleカレンダーを更新しますか'); await shot(b, 'pc-10-both')
     const go = b.locator('.ad-dialog').getByRole('button', { name: '更新する' })
     if (!confirm) return go.click()
-    const [popup] = await Promise.all([b.waitForEvent('popup'), go.click()])
-    // 部品を読み終わる前に押すと、何も起きない。閉じるまで押す
-    for (let i = 0; i < 100 && !popup.isClosed(); i++) { await popup.getByText('editor@example.com', { exact: true }).click({ timeout: 1000 }).catch(() => {}); await b.waitForTimeout(300) }
+    await allowGoogle(b, () => go.click())
   }
   await openParty()
   assert.equal(await field(b).innerText(), 'カレンダーの文章。'); assert.match(await theDay(b).innerText(), /カレンダーのお知らせ/); assert.equal(await button(b, '残りわずか').getAttribute('aria-pressed'), 'true')
@@ -474,7 +411,7 @@ try {
 
   // カレンダーがまだ古いままのページから、もう一度直せる。写真を足す
   gcal.events[1].description = gcal.events[1].description.replace('残りわずか', '満席'); await openParty(); await add(b, '写真'); await b.locator('.ad-field-all').getByLabel('写真を選ぶ', { exact: true }).setInputFiles(PHOTO); await field(b).locator('figure img').waitFor()
-  await send(); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました'); assert.equal(gcal.writes, 2) // 文章は同じなので、書かない。ほかの日の「空き」だけが変わっても、止まらない
+  await send(); await said(b, 'サイトとGoogleカレンダーが、同じ内容になりました'); assert.equal(gcal.writes, 4); assert.ok(gcal.events.every((e) => e.description.endsWith('カレンダーの文章。管理画面で足した。\n\n［写真1］'))) // 写真は、番号の目印だけを書く。ほかの日の「空き」だけが変わっても、止まらない
   // 取りこみのあと、ミューズが時間だけを直しても、太字と写真は残る
   take(muse, 3, { edited: now() + 60, time: [780, 840] }); take(other, 12)
   ;[text, row, strong] = await party(3); assert.match(text, /13時〜14時/); assert.equal(strong, 1); assert.equal((await party(3))[3], 1)
@@ -486,7 +423,7 @@ try {
   // 下書きのあとにカレンダーが直されたら、つぎに開いて更新するときに、気づく
   await field(b).getByText('ミューズが直した文章。').click(); await b.keyboard.press(LINE_END); await b.keyboard.type('下書き。'); await save(b); await said(b, '下書きに保存しました')
   gcal.events[0].description += 'あとから。'; take(muse, 3, { edited: now() - 60 }); await openParty(); assert.match(await field(b).innerText(), /下書き。/)
-  await send(); await said(b, 'カレンダーが、先に直されています'); await button(b, 'もどって、書き直す').click(); assert.equal(gcal.writes, 2)
+  await send(); await said(b, 'カレンダーが、先に直されています'); await button(b, 'もどって、書き直す').click(); assert.equal(gcal.writes, 4)
   // カレンダーから消えた予定
   const [gone] = gcal.events.splice(0, 1); await send(false); await said(b, 'この予定が見つかりません'); await button(b, 'とじる').click(); gcal.events.unshift(gone)
   await button(b, '一覧へもどる').click()
@@ -498,6 +435,7 @@ try {
     const page = await wide.newPage(); page.on('pageerror', (e) => problems.push(e.message))
     await page.route('**/js/calendar-data.js', (r) => (r.request().resourceType() === 'script' ? r.fulfill({ contentType: 'text/javascript', body: `window.TEWATASHI_CALENDAR = ${old}` }) : r.continue()))
     await page.goto(root + name); await page.waitForTimeout(600)
+    await page.waitForFunction(() => !/前の予定|10時〜15時/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {}) // パソコンが重いと、入れかわるまでに1秒より長くかかる
     const seen = await page.evaluate(() => document.body.innerText)
     assert.doesNotMatch(seen, /前の予定|10時〜15時/, name); if (name === 'calendar.html') assert.match(seen, /新年会/)
     if (name === 'rental.html') assert.ok(await page.locator('#round-now').innerText())

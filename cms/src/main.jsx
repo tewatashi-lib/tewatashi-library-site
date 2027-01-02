@@ -41,9 +41,10 @@ function Site() {
   const [todo, setTodo] = useState(0) // 紹介がまだのイベントの数
   const [fresh, setFresh] = useState(0) // 更新したあと、イベントのページを読み直す
   useEffect(() => { readKey().then(setGate, () => {}) }, [])
-  const refresh = async () => {
-    setUpdating(true); setToast('Googleカレンダーを取りに行っています。1〜2分かかります')
-    try { await updateNow(gate); setFresh((n) => n + 1); setToast(usingEmulators ? '更新しました' : '更新しました。1〜2分で、サイトに出ます') } catch (e) { setToast(e.message) } finally { setUpdating(false) }
+  // quiet は、カレンダーを書きかえたあとに、自動で動かすとき
+  const refresh = async (quiet) => {
+    setUpdating(true); if (!quiet) setToast('Googleカレンダーを取りに行っています。1〜2分かかります')
+    try { await updateNow(gate); setFresh((n) => n + 1); setToast(usingEmulators ? '更新しました' : '更新しました。1〜2分で、サイトに出ます') } catch (e) { setToast(quiet ? `カレンダーの読みこみが終わりませんでした。1時間ごとの更新で、サイトに出ます。（${e.message}）` : e.message) } finally { setUpdating(false) }
   }
   const dirty = useRef(false)
   const top = useRef(0)
@@ -63,17 +64,19 @@ function Site() {
     return () => { view.removeEventListener('resize', move); view.removeEventListener('scroll', move) }
   }, [])
   const start = (next) => { top.current = window.scrollY; dirty.current = false; setToast(''); setOpen({ key: crypto.randomUUID(), ...next }); window.scrollTo(0, 0) }
-  const back = (message = '') => { dirty.current = false; setOpen(null); setToast(message); requestAnimationFrame(() => window.scrollTo(0, top.current)) }
+  // want は、作ったり直したりしたばかりの会。一覧に出てきたら、そのまま開く
+  const [want, setWant] = useState(null)
+  const back = (message = '', { reload, want: next = null } = {}) => { if (reload && gate) refresh(true); dirty.current = false; setOpen(null); setWant(next && { ...next, message }); setToast(message); requestAnimationFrame(() => window.scrollTo(0, top.current)) }
 
   const of = (kind) => ({ items: data.items.filter((d) => d.kind === kind), live: data.live.filter((d) => d.kind === kind) })
-  const common = { onBack: () => back(), onDone: back, onDirty: (v) => { dirty.current = v }, say: setToast }
+  const common = { onBack: () => back(), onDone: back, reloads: Boolean(gate), onDirty: (v) => { dirty.current = v }, say: setToast }
   let body
   if (!data) body = <main className="ad-login">{error ? <p className="ad-warn" role="alert">{error}</p> : <p role="status">内容を読んでいます。</p>}</main>
   else if (open?.kind === 'news') body = <NewsEditor key={open.key} item={open.item} live={of('news').live} {...common} />
   else if (open?.kind === 'event') {
     const { items } = of('event')
     const item = open.adopt || open.item
-    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} published={of('event').live.find((d) => d.id === item?.id)} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
+    body = <EventEditor key={open.key} event={open.event} sameName={open.sameName} item={item} published={of('event').live.find((d) => d.id === item?.id)} plans={data.plans} around={open.around} adopt={Boolean(open.adopt)} others={items} onAdopt={(adopt) => start({ ...open, key: crypto.randomUUID(), adopt })} {...common} />
   }
   return <>
     {!open && <aside className="ad-side">
@@ -83,7 +86,7 @@ function Site() {
     </aside>}
     {body}
     {data && <div hidden={Boolean(open) || tab !== 'news'}><NewsHome {...of('news')} say={setToast} onOpen={(item) => start({ kind: 'news', item })} /></div>}
-    {data && <EventHome key={fresh} {...of('event')} hidden={Boolean(open) || tab !== 'event'} onCount={setTodo} refresh={gate && refresh} updating={updating} onOpen={(event, sameName, item) => start({ kind: 'event', event, sameName, item: item || null })} />}
+    {data && <EventHome fresh={fresh} want={want} onMade={back} {...of('event')} plans={data.plans} say={setToast} hidden={Boolean(open) || tab !== 'event'} onCount={setTodo} refresh={gate && (() => refresh(false))} updating={updating} onOpen={(event, sameName, item, around) => { start({ kind: 'event', event, sameName, item: item || null, around }); if (want) { setWant(null); setToast(want.message) } }} />}
     {toast && <p className="ad-toast" role="status" onClick={() => setToast('')}>{toast}</p>}
   </>
 }

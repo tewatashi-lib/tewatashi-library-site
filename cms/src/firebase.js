@@ -14,7 +14,7 @@ const app = initializeApp(usingEmulators ? { projectId: 'demo-tewatashi', apiKey
 export const db = getFirestore(app)
 export const auth = getAuth(app)
 if (usingEmulators) {
-  const n = window.location.port === '5191' ? 1 : 0 // 試験（npm test）は、別の番号のエミュレーターを使う
+  const n = Number(window.location.port) - 5190 // 試験（npm test）は、別の番号のエミュレーターを使う
   connectFirestoreEmulator(db, '127.0.0.1', 8187 + n)
   connectAuthEmulator(auth, `http://127.0.0.1:${9187 + n}`, { disableWarnings: true })
 }

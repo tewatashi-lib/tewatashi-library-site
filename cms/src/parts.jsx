@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { TONES } from './content'
 import Dialog from './Dialog'
 import { withPhotos } from './photos'
@@ -62,27 +62,36 @@ export function Preview({ blocks }) {
   return <div className="ad-preview" onClickCapture={(e) => { if (e.target.closest('a')) e.preventDefault() }} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+// 押すとどうなるかを、ボタンのすぐ下にいつも出しておく
+export function Act({ label, note, className = '', disabled, onClick }) {
+  const id = useId()
+  return <div className="ad-act"><button type="button" className={className} disabled={disabled} aria-describedby={note ? id : undefined} onClick={onClick}>{label}</button>{note && <p id={id} className="ad-hint">{note}</p>}</div>
+}
+
 // 書いているあいだ、いつも下にある帯。保存と公開はここだけに置く。booking は、予約する日時（ミリ秒）
-export function EditBar({ doc, item, onBack, onDone, publishNote, words, extra = [], say, booking = 0, preview, onPreview, onSettings, small }) {
-  const [ask, setAsk] = useState('') // '' | menu | publish | unpublish | remove | reset | leave
+// share は「下書きをリンクで共有」の中身。使えないときは渡さない。publishMore は、公開の確認に足すもの
+export function EditBar({ doc, item, onBack, onDone, publishNote, words, extra = [], say, booking = 0, preview, onPreview, onSettings, small, share, publishMore }) {
+  const [ask, setAsk] = useState('') // '' | menu | share | publish | unpublish | remove | reset | leave
   const status = statusOf(item), live = status !== 'draft'
   const go = words.go || (booking ? '予約する' : status === 'live' ? '更新する' : '公開する')
   const close = () => setAsk('')
-  const finish = async (work, message) => { close(); if (await work()) onDone(message) }
-  const keep = async () => { if (await doc.save('save')) say(live || words.go ? '下書きに保存しました。サイトの内容は、まだ変わりません' : '下書きに保存しました') }
+  const finish = async (work, message, more) => { close(); if (await work()) onDone(message, more) }
+  const keep = async () => { if (await doc.save('save')) say(words.saved || (live || words.go ? '下書きに保存しました。サイトの内容は、まだ変わりません' : '下書きに保存しました')) }
+  // [ボタンの文字, 仕事, 説明]
   const menu = [
-    small && ['下書き保存', keep],
-    small && onSettings && ['プレビュー', onPreview],
+    small && ['下書き保存', keep, 'ここに保存するだけです。サイトは変わりません。'],
+    small && onSettings && ['プレビュー', onPreview, 'サイトでの見え方を確かめます。'],
+    share && ['下書きをリンクで共有', () => setAsk('share'), '公開する前に、ほかの人に見てもらえます。'],
     ...extra,
-    doc.dirty && ['書きかけを消して、元に戻す', () => setAsk('reset')],
-    live && [status === 'booked' ? '予約を取り消す' : words.stop, () => setAsk('unpublish')],
-    doc.original && !live && [words.drop, () => setAsk('remove')],
+    doc.dirty && ['書きかけを消して、元に戻す', () => setAsk('reset'), '最後に保存した内容に戻ります。サイトは変わりません。'],
+    live && words.stop !== '' && [status === 'booked' ? '予約を取り消す' : words.stop, () => setAsk('unpublish'), `${status === 'live' ? words.stopNote : ''}書いた内容は、下書きとして残ります。`],
+    doc.original && !live && words.drop !== '' && [words.drop, () => setAsk('remove'), '元に戻せません。'],
   ].filter(Boolean)
   const back = () => { if (doc.leave()) onBack(); else setAsk('leave') }
   const state = doc.busy ? '保存しています' : doc.dirty && doc.kept ? doc.kept : status === 'booked' ? `${clock(item.showAt)} に公開` : item?.changed ? '直しは、まだ出ていません' : doc.original && !doc.dirty ? '保存済み' : ''
   return <>
     <footer className="ad-bar">
-      {preview ? <><p className="ad-state">サイトでの見え方です</p><button type="button" className="ad-go" onClick={onPreview}>編集に戻る</button></> : <>
+      {preview ? <><p className="ad-state">サイトでの見え方です</p>{share && <button type="button" disabled={doc.busy} onClick={() => setAsk('share')}>リンクで共有</button>}<button type="button" className="ad-go" onClick={onPreview}>編集に戻る</button></> : <>
         <button type="button" className="ad-quiet" aria-label="一覧へもどる" onClick={back}>←<span className="ad-pc"> 一覧</span></button>
         <div className="ad-where"><Badge status={status} label={words.badge} /><p className="ad-state" role="status">{state}</p></div>
         {onSettings && small ? <button type="button" className="ad-quiet" onClick={onSettings}>設定</button> : <button type="button" className={small ? 'ad-quiet' : ''} onClick={onPreview}>プレビュー</button>}
@@ -92,11 +101,13 @@ export function EditBar({ doc, item, onBack, onDone, publishNote, words, extra =
       </>}
     </footer>
     {doc.error && <div className="ad-error" role="alert"><p>{doc.error}</p><button type="button" className="ad-quiet" onClick={() => doc.setError('')}>とじる</button></div>}
-    {ask === 'menu' && <Dialog title="そのほかの操作" onCancel={close}>{menu.map(([label, act]) => <button key={label} type="button" className="ad-wide" onClick={() => { close(); act() }}>{label}</button>)}<button type="button" className="ad-wide ad-quiet" onClick={close}>とじる</button></Dialog>}
+    {ask === 'menu' && <Dialog title="そのほかの操作" onCancel={close}>{menu.map(([label, act, note]) => <Act key={label} label={label} note={note} className="ad-wide" onClick={() => { close(); act() }} />)}<button type="button" className="ad-wide ad-quiet" onClick={close}>とじる</button></Dialog>}
+    {ask === 'share' && <Dialog title="下書きをリンクで共有" onCancel={close}>{share}<button type="button" className="ad-wide ad-quiet" onClick={close}>とじる</button></Dialog>}
     {ask === 'publish' && <Dialog title={words.ask || (booking ? '公開を予約しますか？' : status === 'live' ? 'サイトの内容を更新しますか？' : 'サイトに公開しますか？')} onCancel={close}>
-      <p>{booking ? `${clock(booking)} になると、サイトに出ます。${status === 'live' ? 'いま出ている記事は、それまで見えなくなります。' : ''}` : 'すぐに、サイトに出ます。'}{publishNote}</p>
+      <p>{booking ? `${clock(booking)} になると、サイトに出ます。${status === 'live' ? 'いま出ている記事は、それまで見えなくなります。' : ''}` : words.when || 'すぐに、サイトに出ます。'}{publishNote}</p>
+      {publishMore}
       {words.askNote && <p>{words.askNote}</p>}
-      <button type="button" className="ad-wide ad-go" onClick={() => finish(() => doc.save('publish'), booking ? `予約しました。${clock(booking)} に出ます` : words.done || `${words.go || status === 'live' ? '更新' : '公開'}しました。サイトを開き直すと出ます`)}>{go}</button>
+      <button type="button" className="ad-wide ad-go" onClick={() => finish(() => doc.save('publish'), booking ? `予約しました。${clock(booking)} に出ます` : words.done || `${words.go || status === 'live' ? '更新' : '公開'}しました。サイトを開き直すと出ます`, { reload: words.reload })}>{go}</button>
       <button type="button" className="ad-wide ad-quiet" onClick={close}>まだしない</button>
     </Dialog>}
     {ask === 'unpublish' && <Dialog title={`${status === 'booked' ? '予約を取り消す' : words.stop}？`} onCancel={close}>

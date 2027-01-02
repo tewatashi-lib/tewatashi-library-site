@@ -1,7 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
-import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore'
 import { auth, db } from './firebase'
-import { draftOf, newsId, photosOf, publishedOf } from './content'
+import { draftOf, endOf, newsId, photosOf, previewOf, previewPhotos, publishedOf } from './content'
 
 const NOT_EDITOR = 'このアカウントでは編集できません。編集者に登録したGoogleアカウントでログインしてください。'
 export function watchEditor(callback) {
@@ -39,20 +39,22 @@ export function messageOf(error) {
   return error?.message || 'うまくいきませんでした。もう一度押してください。'
 }
 
-// 下書きと公開中の写しを、変わるたびに受け取る。items は下書き（公開中かどうか付き）、live は公開中のもの
+// 下書きと公開中の写しを、変わるたびに受け取る。items は下書き（公開中かどうか付き）、live は公開中のもの、plans は下書きに戻した会と中止の会
 const newest = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt?.toMillis() || Infinity) - (a.createdAt?.toMillis() || Infinity)
 export function watchAll(next, fail) {
-  let drafts, live
+  let drafts, live, plans
   const read = (s) => s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })).sort(newest)
   const send = () => {
-    if (!drafts || !live) return
+    if (!drafts || !live || !plans) return
     const found = new Map(live.map((d) => [d.id, d]))
     // showAt は、サイトに出す日時（ミリ秒）。先の日時なら予約
-    next({ items: drafts.map((d) => { const l = found.get(d.id); return { ...d, live: Boolean(l), showAt: l?.showAt?.toMillis() || 0, changed: Boolean(l) && l.revision !== d.revision } }), live })
+    next({ items: drafts.map((d) => { const l = found.get(d.id); return { ...d, live: Boolean(l), showAt: l?.showAt?.toMillis() || 0, changed: Boolean(l) && l.revision !== d.revision } }), live, plans })
   }
   const stops = [
     onSnapshot(query(collection(db, 'drafts'), limit(500)), (s) => { drafts = read(s); send() }, fail),
     onSnapshot(query(collection(db, 'published'), limit(500)), (s) => { live = read(s); send() }, fail),
+    // 読めなくても、ほかの画面は使えるようにする
+    onSnapshot(query(collection(db, 'plans'), limit(1000)), (s) => { plans = s.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })); send() }, () => { plans = []; send() }),
   ]
   return () => stops.forEach((stop) => stop())
 }
@@ -67,36 +69,48 @@ const currentUid = () => {
 // showAt は、公開を予約する日時（ミリ秒）。0なら、すぐに公開する
 // ---- 公開前の確認用のリンク。下書きは編集者しか読めないので、写しを previews に置く。名前は、推測できない32文字
 // 写しは、下書きを保存するたびに新しくする。止めると、写しごと消える
+// イベントは、会の1日ごとに1件。place は、いま開いている日の内容（content.js の previewOf）。記事では使わない
 const sharesOf = (id) => query(collection(db, 'previews'), where('post', '==', id))
-function shareOf(data, post) {
-  const { kind, date, title, text, url, cover, coverX, coverY, coverZoom, bodyJson } = publishedOf(data)
-  return { kind, post, date, title, text, url, cover, coverX, coverY, ...(coverZoom && { coverZoom }), bodyJson, updatedAt: serverTimestamp() }
+export const samePlace = (a, b) => a.day === b.day && (a.key && b.key ? a.key === b.key : a.title === b.title)
+const copyOf = (data, post, share, place) => previewOf(data, post, place && share && !samePlace(share, place) ? share : place || share)
+const stampedCopy = (copy) => ({ ...copy, ...(copy.kind === 'event' && { until: Timestamp.fromMillis(endOf(copy.day)) }), updatedAt: serverTimestamp() })
+const ended = (share) => share.kind === 'event' && endOf(share.day) <= Date.now()
+const readShares = (s) => s.docs.map((d) => ({ ...d.data(), token: d.id })).filter((d) => !ended(d))
+export const watchShares = (id, next) => onSnapshot(sharesOf(id), (s) => next(readShares(s)), () => next([]))
+// いま使えるリンクの全部。会がカレンダーから消えて、開けなくなったリンクも、ここから止められる
+export const watchAllShares = (kind, next) => onSnapshot(query(collection(db, 'previews'), where('kind', '==', kind), limit(200)), (s) => next(readShares(s)), () => next([]))
+// token があれば、そのリンクの中身を新しくする。なければ、新しいリンクを作る
+export async function startShare(item, place, token = '') {
+  const name = token || btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_')
+  const copy = previewOf(item, item.id, place)
+  await runTransaction(db, async (tx) => {
+    tx.set(doc(db, 'previews', name), stampedCopy(copy))
+    previewPhotos(copy).forEach((photo) => tx.update(doc(db, 'images', photo), { open: true })) // 写真も、番号を知っている人は読めるようになる
+  })
 }
-export const watchShare = (id, next) => onSnapshot(sharesOf(id), (s) => next(s.docs[0]?.id || ''), () => next(''))
-export async function startShare(item) {
-  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll('+', '-').replaceAll('/', '_')
-  const batch = writeBatch(db)
-  batch.set(doc(db, 'previews', token), shareOf(item, item.id))
-  photosOf(item).forEach((photo) => batch.update(doc(db, 'images', photo), { open: true })) // 写真も、番号を知っている人は読めるようになる
-  await batch.commit()
-}
-export const stopShare = (token) => deleteDoc(doc(db, 'previews', token))
+export const stopShare = (token) => runTransaction(db, async (tx) => { tx.delete(doc(db, 'previews', token)) })
 
-export async function saveItem(data, original, action, id, showAt = 0) {
+// days は、イベントで、いまサイトに出ている日の一覧。ほかの日（下書きの日など）のお知らせは、公開する写しに入れない
+export async function saveItem(data, original, action, id, showAt = 0, { place = null, days = null } = {}) {
   if (action === 'publish' && showAt && showAt < Date.now() + 60e3) throw new Error('公開する日時は、いまより後にしてください。')
   const uid = currentUid()
   const draftRef = original || id ? doc(db, 'drafts', original?.id || id) : doc(collection(db, 'drafts'))
   const liveRef = doc(db, 'published', draftRef.id)
-  const shares = data.kind === 'news' && original ? (await getDocsFromServer(sharesOf(original.id))).docs.map((d) => d.ref) : []
+  const shares = original ? (await getDocsFromServer(sharesOf(original.id))).docs.map((d) => ({ ref: d.ref, copy: copyOf(data, original.id, d.data(), place) })) : []
+  const open = shares.filter(({ copy }) => !ended(copy)), over = shares.filter(({ copy }) => ended(copy)) // 日にちが過ぎたものは、片づける
   const revision = await runTransaction(db, async (tx) => {
     const snapshot = await tx.get(draftRef)
+    const before = ['publish', 'unpublish'].includes(action) && data.kind === 'event' ? (await tx.get(liveRef)).data() : null
     if (original ? !snapshot.exists() || snapshot.data().revision !== original.revision : snapshot.exists()) throw new Error(STALE)
     const next = (original?.revision || 0) + 1
     const createdAt = original ? snapshot.data().createdAt : serverTimestamp()
     tx.set(draftRef, { ...data, revision: next, createdAt, updatedAt: serverTimestamp(), updatedBy: uid })
-    if (action === 'publish') tx.set(liveRef, { ...publishedOf(data), revision: next, createdAt, publishedAt: serverTimestamp(), showAt: showAt ? Timestamp.fromMillis(showAt) : serverTimestamp() })
-    shares.forEach((ref) => tx.set(ref, shareOf(data, draftRef.id)))
-    if (action === 'publish' || shares.length) photosOf(data).forEach((photo) => tx.update(doc(db, 'images', photo), { open: true }))
+    if (action === 'publish') tx.set(liveRef, { ...publishedOf(data, days), revision: next, createdAt, publishedAt: serverTimestamp(), showAt: showAt ? Timestamp.fromMillis(showAt) : serverTimestamp() })
+    open.forEach(({ ref, copy }) => tx.set(ref, stampedCopy(copy)))
+    over.forEach(({ ref }) => tx.delete(ref))
+    new Set([...(action === 'publish' ? photosOf(data) : []), ...open.flatMap(({ copy }) => previewPhotos(copy))]).forEach((photo) => tx.update(doc(db, 'images', photo), { open: true }))
+    // 上書きの前や、サイトから下げる前の紹介を残す。「前の内容に戻す」で使う
+    if (before && WRITTEN.some((k) => before[k] !== data[k])) tx.set(doc(draftRef, 'versions', String(before.revision)), before)
     if (action === 'unpublish') tx.delete(liveRef)
     // サイトに、いますぐ見えなくなったことを知らせる。予約に変えたときも、その日時までは見えない
     if (action === 'unpublish' || (action === 'publish' && showAt)) tx.set(doc(db, 'gone', draftRef.id), { at: serverTimestamp() })
@@ -104,6 +118,26 @@ export async function saveItem(data, original, action, id, showAt = 0) {
   })
   return { ...data, id: draftRef.id, revision }
 }
+const WRITTEN = ['bodyJson', 'buttonsJson', 'tone', 'person']
+// これまでに公開した紹介。新しいものから
+const versionsOf = (id) => collection(db, 'drafts', id, 'versions')
+export const readVersions = async (id) => (await getDocsFromServer(query(versionsOf(id), orderBy('publishedAt', 'desc'), limit(20)))).docs.map((d) => d.data())
+
+// ---- 下書きに戻した会・中止の会。plans は編集者だけ、notices（そのしるし）はサイトが読む
+// 通信が切れているとき、ふつうの書きこみは、つながるまで待ち続ける。runTransaction なら、失敗したとわかる
+const stamped = (plan) => ({ ...plan, updatedAt: serverTimestamp(), updatedBy: currentUid() })
+export const savePlan = (id, plan) => runTransaction(db, async (tx) => { tx.set(doc(db, 'plans', id), stamped(plan)) })
+// 2つをまとめて書く。notice がなければ、しるしを消す（サイトに出る）
+export const finishPlan = (id, plan, notice) => runTransaction(db, async (tx) => {
+  tx.set(doc(db, 'plans', id), stamped(plan))
+  if (notice) tx.set(doc(db, 'notices', id), { ...notice, at: serverTimestamp() }); else tx.delete(doc(db, 'notices', id))
+})
+// 開いたあとに、別の画面で公開・中止などがされていないかを確かめる。古い画面から、いまの状態を変えないようにするため
+export async function checkPlan(plan) {
+  const found = await getDocFromServer(doc(db, 'plans', plan.id))
+  if (!found.exists() || found.data().state !== plan.state || found.data().sourceJson !== plan.sourceJson || found.data().held !== plan.held) throw new Error('別の画面で、この会の状態が変わっています。何も変えていません。一度もどって、開き直してください。')
+}
+export const dropPlan = (id) => runTransaction(db, async (tx) => { tx.delete(doc(db, 'plans', id)); tx.delete(doc(db, 'notices', id)) })
 // カレンダーに書く前に、別の画面で先に保存されていないかを確かめる
 export async function checkLatest(original, id) {
   const found = await getDocFromServer(doc(db, 'drafts', original?.id || id))
@@ -124,7 +158,7 @@ export async function importNews(list) {
 }
 export async function deleteItem(original) {
   const draftRef = doc(db, 'drafts', original.id)
-  const shares = (await getDocsFromServer(sharesOf(original.id))).docs.map((d) => d.ref)
+  const shares = [...(await getDocsFromServer(sharesOf(original.id))).docs, ...(await getDocsFromServer(versionsOf(original.id))).docs].map((d) => d.ref) // 前の内容も、いっしょに消す
   await runTransaction(db, async (tx) => {
     const [draft, live] = [await tx.get(draftRef), await tx.get(doc(db, 'published', original.id))]
     if (!draft.exists()) return

@@ -80,6 +80,10 @@ window.TEWATASHI_POST = (() => {
 ${coverHtml(n.image)}
 <div class="post">${blocksHtml(n.blocks)}</div>`;
 
+  // 文章の途中のアドレスは、押せるようにする。もう [文字](アドレス) になっているものは、そのまま
+  const linked = (text) => text.replace(/(\]\()?https:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g, (url, done) => (done ? url : `[${url.split('/')[2]}](${url})`));
+  // 写真の目印「［写真1：作品］」の番号。全角・半角や、説明の文字がちがっても、番号で見分ける
+  const photoNo = (line) => Number(/^\[\s*写真\s*(\d{1,4})\s*(?::[^\n]*)?\]$/.exec(line.normalize('NFKC').trim())?.[1] || 0);
   // カレンダーの「説明」欄の文章を、ブロックとボタンに分ける
   const readNote = (note) => {
     const blocks = [];
@@ -96,10 +100,8 @@ ${coverHtml(n.image)}
       fresh = false;
     };
     const nameOf = (url) => (/^https?:\/\/(www\.)?instagram\.com\//.test(url) ? 'Instagramで見る' : 'くわしく見る');
-    // 文章の途中のアドレスは、押せるようにする
-    const linked = (text) => text.replace(/https:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g, (url) => `[${url.split('/')[2]}](${url})`);
     note.split('\n').forEach((line) => {
-      if (!line) return void (fresh = true);
+      if (!line || photoNo(line)) return void (fresh = true); // 写真の目印は、文字のまま出さない
       if (/^https?:\/\/\S+$/.test(line)) return void buttons.push({ label: nameOf(line), url: line });
       const heading = line.match(/^(?:[■◆●▼]\s*(.+)|【(.+)】)$/);
       if (heading) return add('h', heading[1] || heading[2]);
@@ -113,7 +115,7 @@ ${coverHtml(n.image)}
     });
     return { blocks, buttons };
   };
-  // その逆。ブロックとボタンを、カレンダーの「説明」欄の文章にする。写真は入らない。
+  // その逆。ブロックとボタンを、カレンダーの「説明」欄の文章にする。写真は、番号の目印だけが入る。
   // サイトは、これとカレンダーの文章が同じなら、写真や太字の入った管理画面のほうを出す（js/home.js）
   const ASK = { label: 'Instagramで聞いてみる', url: 'https://ig.me/m/kitanarashino.tewatashi.lib' }; // ボタンがないときに出すもの
   const tidy = (text) => (text || '').split('\n').map((l) => l.replace(/[ \t\xa0]+/g, ' ').replace(/^[ 　]+|[ 　]+$/g, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -142,6 +144,7 @@ ${coverHtml(n.image)}
     video: (b) => `動画：https://www.youtube.com/watch?v=${b.id}`,
     facts: (b) => b.items.map(([k, v]) => [flat(k), flat(v)].filter(Boolean).join('：')).join('\n'),
     card: (b) => `${b.title.replace(/[：:]/g, ' ')}：${b.url}`,
+    image: (b) => (b.no ? `［写真${b.no}${b.caption ? `：${flat(b.caption).replace(/[［］[\]]/g, ' ')}` : ''}］` : ''), // 番号は、管理画面で付ける
   };
   const writeNote = (blocks, buttons = []) => {
     const parts = blocks.map((b) => NOTE[b.type]?.(b)).filter(Boolean);
@@ -150,7 +153,183 @@ ${coverHtml(n.image)}
     // 紹介文が、設定の行とまちがえられないようにする
     return tidy(tidy(parts.join('\n\n')).split('\n').map((l) => (settingOf(l) ? `※${l}` : l)).join('\n'));
   };
-  const oneLine = (blocks) => writeNote(blocks).replace(/^※/, '').replace(/\n+/g, ' '); // 「この日のお知らせ」は1行
+  const oneLine = (blocks) => writeNote(blocks.filter((b) => b.type !== 'image')).replace(/^※/, '').replace(/\n+/g, ' '); // 「この日のお知らせ」は1行
 
-  return { esc, readNote, writeNote, oneLine, tidy, settingOf, ASK, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
+  // ---- カレンダーで直された文章を、管理画面で書いた紹介に取りこむ。変わった段落だけを入れかえ、写真・動画・カード・区切り線・太字は残す
+  const MEDIA = ['image', 'line', 'video', 'card'];
+  const markOf = (b) => NOTE[b.type]?.(b) || '';
+  const idOf = (b) => (b.type === 'image' ? b.no && `photo:${b.no}` : b.type === 'video' ? `video:${b.id}` : b.type === 'card' ? `card:${b.url}` : '') || '';
+  // 段落が、どの写真・動画・カードの目印か
+  const idIn = (part) => {
+    const no = photoNo(part);
+    if (no) return `photo:${no}`;
+    const video = /^動画\s*:\s*https:\/\/(?:(?:www|m)\.youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})$/.exec(part.normalize('NFKC').trim());
+    if (video) return `video:${video[1]}`;
+    const card = /^[^\n：:]{1,200}[：:]\s*(https:\/\/\S+)$/.exec(part.trim());
+    return card ? `card:${card[1]}` : '';
+  };
+  // 2つの文が、どのくらい似ているか（0〜1）。となり合う2文字を比べる
+  const likeness = (a, b) => {
+    const pairs = (s) => new Set([...s].map((c, i, all) => c + (all[i + 1] || '')));
+    const x = pairs(a), y = pairs(b);
+    return (2 * [...x].filter((c) => y.has(c)).length) / (x.size + y.size || 1);
+  };
+  // 変わった文に、同じ言葉が残っていれば、元の太字とリンクを付け直す
+  const dress = (text, was) => {
+    let out = text;
+    for (const [all, label, url] of was.matchAll(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g)) out = out.replace(url.includes(label) ? url : `${label}（${url}）`, () => all);
+    for (const [all, strong] of was.matchAll(/\*\*(.+?)\*\*/g)) if (!strong.includes('](')) out = out.replace(strong, () => all);
+    return linked(out);
+  };
+  // 直された段落を、元と同じ種類のまとまりにする。できなければ null
+  const remake = (block, part) => {
+    const lines = part.split('\n');
+    if (typeof block.text === 'string') return block.type === 'h' ? null : { ...block, text: dress(part, block.text) };
+    const closest = (line, all) => all.reduce((a, b) => (likeness(line, bare(b)) > likeness(line, bare(a)) ? b : a), '');
+    const head = { list: /^[・•]\s*/, steps: /^\d+[.．]\s*/ }[block.type];
+    if (head && lines.every((l) => head.test(l))) return { ...block, items: lines.map((l) => l.replace(head, '')).map((l) => dress(l, closest(l, block.items))) };
+    const facts = block.type === 'facts' && lines.map((l) => /^([^：:]{1,40}?)\s*[：:]\s*(.+)$/.exec(l));
+    return facts && facts.every(Boolean) ? { ...block, items: facts.map(([, k, v]) => [k, dress(v, closest(v, block.items.map((i) => i[1])))]) } : null;
+  };
+  // blocks と buttons は、管理画面で書いた紹介。note は、カレンダーのいまの文章
+  // kept は、カレンダーから消えていたが、サイトには残したもの。unknown は、どの写真かわからない目印
+  const keepMerge = (blocks, buttons, note) => {
+    const old = [
+      ...blocks.map((b) => ({ block: b, text: tidy(markOf(b)), id: idOf(b) })),
+      ...buttons.filter((b) => b.url !== ASK.url).map((b) => ({ button: b, text: writeNote([], [b]), id: '' })),
+    ];
+    const own = new Map(old.filter((o) => o.id).map((o) => [o.id, o.block]));
+    const isButton = (line) => old.some((o) => o.button && o.text === line);
+    // 段落に分ける。写真・動画・カードの目印とボタンは、続けて書いてあっても1行ずつにする
+    const parts = tidy(note).split('\n\n').flatMap((part) => {
+      const out = [];
+      let open = false;
+      part.split('\n').forEach((line) => {
+        const alone = photoNo(line) || own.has(idIn(line)) || isButton(line);
+        if (open && !alone) out[out.length - 1] += `\n${line}`;
+        else out.push(line);
+        open = !alone;
+      });
+      return out;
+    }).filter(Boolean);
+    const seen = new Set(parts.map(idIn));
+    // 同じ段落どうしを、順番を変えずに、いちばん多く結ぶ
+    const score = (o, part) => {
+      if (!o.text) return 0;
+      if (o.text === part || o.text === part.replace(/^※/, '') || (o.id && o.id === idIn(part))) return 1;
+      if (o.button || MEDIA.includes(o.block.type) || idIn(part)) return 0;
+      const like = likeness(o.text, part);
+      return like > 0.4 ? like * 0.9 : 0;
+    };
+    const best = Array.from({ length: old.length + 1 }, () => Array(parts.length + 1).fill(0));
+    for (let i = old.length - 1; i >= 0; i--) {
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const s = score(old[i], parts[j]);
+        best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], s ? s + best[i + 1][j + 1] : 0);
+      }
+    }
+    const result = { blocks: [], buttons: [], kept: [], unknown: [] };
+    const used = new Set();
+    const put = (id) => { // 同じ目印が2つあっても、1つだけ出す
+      if (!used.has(id)) result.blocks.push(own.get(id));
+      used.add(id);
+    };
+    const add = (part) => {
+      const id = idIn(part);
+      if (own.has(id)) return put(id);
+      if (photoNo(part)) return void result.unknown.push(part);
+      const read = readNote(part);
+      result.blocks.push(...read.blocks);
+      result.buttons.push(...read.buttons);
+    };
+    const keep = ({ block, text, id }) => {
+      if (!block || !MEDIA.includes(block.type) || (id && seen.has(id))) return; // 目印がほかの場所にあれば、そちらに出す
+      result.blocks.push(block);
+      if (text) result.kept.push(block);
+    };
+    let i = 0;
+    let j = 0;
+    while (i < old.length || j < parts.length) {
+      const s = i < old.length && j < parts.length ? score(old[i], parts[j]) : 0;
+      if (s && best[i][j] === s + best[i + 1][j + 1]) {
+        const { block, button, id } = old[i++];
+        const part = parts[j++];
+        if (button) result.buttons.push(button);
+        else if (id) put(id);
+        else if (s === 1) result.blocks.push(block);
+        else {
+          const same = remake(block, part);
+          if (same) result.blocks.push(same);
+          else add(part);
+        }
+      } else if (i < old.length && (j >= parts.length || best[i + 1][j] === best[i][j])) keep(old[i++]);
+      else add(parts[j++]);
+    }
+    return result;
+  };
+
+  // ---- 予定のアドレス（calendar.html#event-日にち-○○）。カレンダーの予定の番号から作る。1日に2つあるとき、片方を下げても変わらない
+  const linkKey = (uid) => {
+    let n = 5381;
+    for (const c of uid) n = (Math.imul(n, 33) ^ c.codePointAt(0)) >>> 0;
+    return `e${n.toString(36)}`;
+  };
+  const plainName = (title) => title.normalize('NFKC').toLowerCase().replace(/第\d+回|vol\.?\s*\d+|\s+/g, '');
+  /*
+   * 管理画面で「下書きに戻す」「中止する」とした予定（notices）を、カレンダーの内容に重ねる。1時間ごとの更新を待たずに、サイトを変えるため
+   *   { uid, day, series, held, n, at }  series はくり返しの予定。held は、場所をおさえたまま。n は、その日の何番目だったか。at は、変えた時刻（秒）
+   *   event があれば、その日に置く。サイトでは中止の会（state: 'cancelled'）だけ。管理画面では下書きも
+   */
+  const withNotices = (calendar, notices) => {
+    if (!notices?.length) return calendar;
+    const days = { ...calendar };
+    const opened = {};
+    // 直す日だけ、写しを作る。uses は、番号のかわりに予定そのものを持たせておく
+    const open = (day) => {
+      if (!opened[day]) {
+        const events = (days[day]?.events || []).map((e) => ({ ...e }));
+        opened[day] = { events, uses: days[day]?.uses?.map(({ event, ...u }) => ({ ...u, of: events[event] })), freed: false };
+      }
+      return opened[day];
+    };
+    [...notices].sort((a, b) => a.n - b.n).forEach((notice) => {
+      const found = Object.keys(days).filter((day) => (!notice.series || day === notice.day) && days[day].events?.some((e) => e.uid === notice.uid));
+      // 中止のあとに、カレンダーで元に戻されていたら、出す
+      if (notice.state === 'cancelled' && found.some((day) => days[day].events.find((e) => e.uid === notice.uid).edited > notice.at + 60)) return;
+      found.forEach((day) => {
+        const at = open(day);
+        const event = at.events.find((e) => e.uid === notice.uid);
+        if (!event) return;
+        at.events = at.events.filter((e) => e !== event);
+        if (notice.held) at.uses?.forEach((u) => u.of === event && delete u.of);
+        else if (at.uses) {
+          at.uses = at.uses.filter((u) => u.of !== event);
+          at.freed = true;
+        }
+      });
+      if (!notice.event) return;
+      days[notice.day] ||= {};
+      const at = open(notice.day);
+      // 中止した日に、同じ会がまた入っていたら、新しい予定だけを出す
+      if (notice.state === 'cancelled' && at.events.some((e) => !e.state && plainName(e.title) === plainName(notice.event.title))) return;
+      at.events.splice(notice.n, 0, { ...notice.event, uid: notice.uid, state: notice.state, notice });
+    });
+    Object.entries(opened).forEach(([day, { events, uses, freed }]) => {
+      const { events: _, uses: __, ...rest } = days[day];
+      if (freed) {
+        const busy = [];
+        uses.map((u) => u.time).sort((a, b) => a[0] - b[0]).forEach(([a, b]) => {
+          const last = busy[busy.length - 1];
+          if (last && a < last[1]) last[1] = Math.max(last[1], b);
+          else busy.push([a, b]);
+        });
+        delete rest.busy;
+        if (busy.length) rest.busy = busy;
+      }
+      days[day] = { ...rest, ...(events.length && { events }), ...(uses?.length && { uses: uses.map(({ of, ...u }) => (of ? { ...u, event: events.indexOf(of) } : u)) }) };
+    });
+    return days;
+  };
+
+  return { esc, keepMerge, markOf, photoNo, linkKey, plainName, withNotices, readNote, writeNote, oneLine, tidy, settingOf, ASK, articleHtml, outside, blocksHtml, tate, when, day, newsRow, articleRow };
 })();

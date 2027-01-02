@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build && vite build -c vite.live.config.js",
     "try": "node scripts/try.mjs",
-    "test": "node --test test/content.test.mjs && vite build --mode emulator --outDir .try/test/admin --logLevel warn && vite build -c vite.live.config.js --mode emulator --outDir .try/test/live --logLevel warn && CMS_TEST=1 node scripts/with-emulators.mjs sh -c \"node --test test/rules.test.mjs && node test/browser.mjs\""
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "@blocknote/core": "0.55.0",

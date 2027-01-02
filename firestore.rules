@@ -34,7 +34,29 @@ service cloud.firestore {
         && d.tone in ['', 'red', 'blue', 'yellow']
         && d.person is string && d.person.matches('^[a-z0-9-]{0,40}$')
         && d.buttonsJson is string && d.buttonsJson.size() <= 8000
-        && d.daysJson is string && d.daysJson.size() <= 100000;
+        && d.daysJson is string && d.daysJson.size() <= 100000
+        && d.get('photoSeq', 0) is int && d.get('photoSeq', 0) >= 0 && d.get('photoSeq', 0) <= 9999; // 写真に付けた、いちばん大きい番号
+    }
+    // 下書きに戻した会・中止の会。元の予定の内容を、そのまま残しておく
+    function validPlan(d) {
+      return d.keys().hasOnly(['uid', 'day', 'series', 'state', 'quiet', 'held', 'step', 'gid', 'n', 'sourceJson', 'viewJson', 'updatedAt', 'updatedBy'])
+        && validPlace(d) && d.state in ['draft', 'cancelled', 'live'] && d.quiet is bool && d.step in ['doing', 'done']
+        && d.gid is string && d.gid.size() > 0 && d.gid.size() <= 1100
+        && d.sourceJson is string && d.sourceJson.size() <= 40000 && d.viewJson is string && d.viewJson.size() <= 40000
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    // そのしるし。サイトが読むので、下書きの会の名前は入れられない
+    function validNotice(d) {
+      return d.keys().hasOnly(['uid', 'day', 'series', 'state', 'held', 'n', 'title', 'from', 'to', 'at'])
+        && validPlace(d) && d.state in ['hidden', 'cancelled']
+        && d.title is string && d.title.size() <= 200 && (d.state == 'cancelled' || d.title == '')
+        && d.from is int && d.to is int && d.from >= -1 && d.to >= -1 && d.to <= 1440
+        && d.at == request.time;
+    }
+    function validPlace(d) {
+      return d.uid is string && d.uid.size() > 0 && d.uid.size() <= 1100
+        && d.day is string && d.day.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && d.series is bool && d.held is bool && d.n is int && d.n >= 0 && d.n < 100;
     }
     function validDraft(id, d) {
       return validCommon(id, d)
@@ -42,7 +64,7 @@ service cloud.firestore {
           ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'mode', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
             && validNews(d) && d.mode in ['link', 'article']
           : d.kind == 'event'
-            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
+            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'photoSeq', 'revision', 'createdAt', 'updatedAt', 'updatedBy'])
             && validEvent(d))
         && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
     }
@@ -57,7 +79,8 @@ service cloud.firestore {
             && d.url == (draft.mode == 'link' ? draft.url : '')
             && d.bodyJson == (draft.mode == 'article' ? draft.bodyJson : '')
           : d.names == draft.names && d.base == draft.base && d.tone == draft.tone && d.person == draft.person
-            && d.bodyJson == draft.bodyJson && d.buttonsJson == draft.buttonsJson && d.daysJson == draft.daysJson);
+            && d.bodyJson == draft.bodyJson && d.buttonsJson == draft.buttonsJson // daysJson は、下書きの日の分をのぞくので、同じとは限らない
+            && d.get('photoSeq', 0) == draft.get('photoSeq', 0));
     }
     function validLive(id, d) {
       return validCommon(id, d)
@@ -65,13 +88,27 @@ service cloud.firestore {
           ? d.keys().hasOnly(['kind', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
             && validNews(d) && (d.url != '' || d.bodyJson != '')
           : d.kind == 'event'
-            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'revision', 'createdAt', 'publishedAt', 'showAt'])
+            && d.keys().hasOnly(['kind', 'title', 'names', 'base', 'tone', 'person', 'bodyJson', 'buttonsJson', 'daysJson', 'photoSeq', 'revision', 'createdAt', 'publishedAt', 'showAt'])
             && validEvent(d) && d.showAt == request.time)
         && d.publishedAt == request.time
         && d.showAt is timestamp && d.showAt >= request.time // 先の日時なら、予約。その時まで、だれも読めない
         && copyOfDraft(d, getAfter(draftPath(id)).data);
     }
 
+    // イベントの確認用の写し。会の1日ごとに1件。日時と名前は、その日のカレンダーのもの
+    function validEventPreview(d) {
+      return d.keys().hasOnly(['kind', 'post', 'key', 'day', 'time', 'title', 'auto', 'tone', 'person', 'bodyJson', 'buttonsJson', 'dayJson', 'until', 'updatedAt'])
+        && d.until is timestamp && d.kind == 'event' && d.updatedAt == request.time
+        && d.post is string && existsAfter(draftPath(d.post))
+        && d.key is string && d.key.matches('^(e[a-z0-9]{1,10})?$')
+        && d.day is string && d.day.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && d.time is string && d.time.size() <= 60
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 200
+        && d.auto is string && d.auto.matches('^(red|blue|yellow|plain):[a-z0-9-]{1,40}$')
+        && d.tone in ['', 'red', 'blue', 'yellow'] && d.person is string && d.person.matches('^[a-z0-9-]{0,40}$')
+        && d.bodyJson is string && d.bodyJson.size() <= 100000 && d.dayJson is string && d.dayJson.size() <= 100000
+        && d.buttonsJson is string && d.buttonsJson.size() <= 8000;
+    }
     function validPreview(d) {
       return d.keys().hasOnly(['kind', 'post', 'date', 'title', 'text', 'url', 'cover', 'coverX', 'coverY', 'coverZoom', 'bodyJson', 'updatedAt'])
         && d.kind == 'news' && d.updatedAt == request.time
@@ -93,6 +130,20 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
       // 公開中の記事は消せない。先に公開をやめる
       allow delete: if isEditor() && !existsAfter(livePath(id));
+      // 前の内容。更新で上書きされる前に、公開中のものをそのまま写しておく
+      match /versions/{n} {
+        allow read, delete: if isEditor();
+        allow create: if isEditor() && n.matches('^[0-9]{1,8}$') && request.resource.data == get(livePath(id)).data;
+      }
+    }
+    match /plans/{id} {
+      allow read, delete: if isEditor();
+      allow create, update: if isEditor() && id.matches('^[a-f0-9]{20}$') && validPlan(request.resource.data);
+    }
+    match /notices/{id} {
+      allow read: if true;
+      allow create, update: if isEditor() && id.matches('^[a-f0-9]{20}$') && validNotice(request.resource.data);
+      allow delete: if isEditor();
     }
     match /published/{id} {
       allow read: if resource.data.showAt <= request.time || isEditor();
@@ -100,10 +151,12 @@ service cloud.firestore {
       allow delete: if isEditor();
     }
     // 公開前の確認用の写し。32文字の番号（リンク）を知っている人だけが、1件ずつ読める。番号の一覧は、編集者だけ
+    // イベントのものは、その日が終わると（until）読めなくなる
     match /previews/{token} {
-      allow get: if true;
+      allow get: if resource == null || isEditor() || !('until' in resource.data) || request.time < resource.data.until;
       allow list: if isEditor();
-      allow create, update: if isEditor() && token.matches('^[A-Za-z0-9_-]{32}$') && validPreview(request.resource.data);
+      allow create, update: if isEditor() && token.matches('^[A-Za-z0-9_-]{32}$')
+        && (validPreview(request.resource.data) || validEventPreview(request.resource.data));
       allow delete: if isEditor();
     }
     // 公開をやめたしるし。番号と時刻だけ。サイトが、書き出しを待たずに消すために読む

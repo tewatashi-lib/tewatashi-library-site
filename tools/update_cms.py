@@ -1,4 +1,4 @@
-"""管理画面で公開したニュースとイベントの紹介をFirestoreから読み、サイトのファイルを作り直す。
+"""管理画面で公開したニュースとイベントの紹介をFirestoreから読み、サイトのファイルを作り直す。下書きに戻した会と中止の会のしるしも、いっしょに書き出す。
 
 - js/cms-data.js        トップ・一覧・イベントで使う内容
 - news/（番号）.html     自分で書いた記事のページ。news.html を型にして作る
@@ -46,11 +46,12 @@ def documents_url(project, host):
     return f"{root}/v1/projects/{project}/databases/(default)/documents"
 
 
-def fetch(project, host, collection, field, now):
-    """now までのものを全部読む。host があるときは、手元のエミュレーターから読む"""
+def fetch(project, host, collection, field, now, since=""):
+    """now までのものを全部読む。since があれば、その日からのもの。host があるときは、手元のエミュレーターから読む"""
+    limit = ("GREATER_THAN_OR_EQUAL", {"stringValue": since}) if since else ("LESS_THAN_OR_EQUAL", {"timestampValue": now.strftime("%Y-%m-%dT%H:%M:%S.%fZ")})
     query = {"structuredQuery": {
         "from": [{"collectionId": collection}],
-        "where": {"fieldFilter": {"field": {"fieldPath": field}, "op": "LESS_THAN_OR_EQUAL", "value": {"timestampValue": now.strftime("%Y-%m-%dT%H:%M:%S.%fZ")}}},
+        "where": {"fieldFilter": {"field": {"fieldPath": field}, "op": limit[0], "value": limit[1]}},
     }}
     request = urllib.request.Request(f"{documents_url(project, host)}:runQuery", json.dumps(query).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=60) as r:
@@ -152,10 +153,10 @@ def site_blocks(blocks):
         elif kind == "photo":
             props = block.get("props") if isinstance(block.get("props"), dict) else {}
             photo, caption = str(props.get("image") or ""), text_field(props.get("caption"), 200)
-            w, h = size(props.get("w")), size(props.get("h"))
+            w, h, no = size(props.get("w")), size(props.get("h")), size(props.get("no"))
             if not PHOTO_ID.fullmatch(photo):
                 continue
-            out.append({"type": "image", "src": photo_file(photo), "alt": caption, "caption": caption, **({"w": w, "h": h} if w and h else {})})
+            out.append({"type": "image", "src": photo_file(photo), "alt": caption, "caption": caption, **({"w": w, "h": h} if w and h else {}), **({"no": no} if no else {})})
         elif kind == "card":
             props = block.get("props") if isinstance(block.get("props"), dict) else {}
             url = safe_url(props.get("url"))
@@ -256,6 +257,32 @@ def read_event(document):
         "days": dates,
         **({"at": seconds} if (seconds := seconds_of(document)) else {}),
     }
+
+
+def read_notice(document):
+    """下書きに戻した会か、中止の会のしるし1件。cms/src/content.js の noticeOf と同じ形。下書きの会は、名前を出さない"""
+    fields = document.get("fields", {})
+    get = lambda name, kind="stringValue", empty="": fields.get(name, {}).get(kind, empty)
+    uid, day, state = get("uid"), get("day"), get("state")
+    if not uid or not re.fullmatch(r"20\d\d-\d\d-\d\d", day) or state not in ("hidden", "cancelled"):
+        return None
+    start, end, at = int(get("from", "integerValue", -1)), int(get("to", "integerValue", -1)), get("at", "timestampValue")
+    return {
+        "uid": uid, "day": day, "series": get("series", "booleanValue", False), "held": get("held", "booleanValue", False), "n": int(get("n", "integerValue", 0)),
+        "at": int(datetime.fromisoformat(at[:19] + "+00:00").timestamp()) if at else 0,
+        **({"state": "cancelled", "event": {"title": get("title"), "time": [start, end] if 0 <= start < end else None}} if state == "cancelled" and get("title") else {}),
+    }
+
+
+def fetch_notices(project, host, now, before):
+    """今日からの、下書きに戻した会と中止の会。読めないときは、前のものを使う（ニュースの更新は止めない）"""
+    today = (now + timedelta(hours=9)).date().isoformat()
+    try:
+        found = [n for n in map(read_notice, fetch(project, host, "notices", "day", now, today)) if n]
+    except urllib.error.HTTPError as e:
+        print(f"下書き・中止のしるしを読めませんでした（{e.code}）。前のものを使います", file=sys.stderr)
+        found = [n for n in before.get("notices", []) if n["day"] >= today]
+    return sorted(found, key=lambda n: (n["day"], n["uid"]))
 
 
 def build(documents):
@@ -417,11 +444,13 @@ def main():
     out, pages, photos = args.root / "js" / "cms-data.js", args.root / "news", args.root / "assets" / "news"
     host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
     project = "demo-tewatashi" if host else PROJECT
+    before = read_before(out)
     try:
         now = datetime.now(timezone.utc) - timedelta(seconds=0 if host else 10)  # 時計の少しのずれで断られないようにする
         documents = fetch(project, host, "published", "showAt", now)
         seen = seen_until(documents, fetch(project, host, "gone", "at", now))
         news, events = build(documents)
+        notices = fetch_notices(project, host, now, before)
         # 写真。番号と中身の組は変わらないので、前に書き出したものは読まない
         for src in {s for item in news + events for s in photos_in(item)}:
             if (args.root / src).exists():
@@ -438,8 +467,7 @@ def main():
                     del item["image"]
     except (OSError, ValueError) as e:
         raise SystemExit(f"Firestoreを読めませんでした。前のファイルを残します: {e}")
-    before = read_before(out)
-    if not documents and not before and not args.allow_empty:
+    if not documents and not notices and not before and not args.allow_empty:
         print("公開中のものは、まだありません。サイトは js/data.js のニュースと、カレンダーの内容を出します")
         return
     lost = bool(before.get("news")) and not news and not args.allow_empty
@@ -453,7 +481,7 @@ def main():
     if lost:
         short, seen = before["news"], before.get("seen", "")
     # news は、一度も公開していないあいだは入れない。サイトは js/data.js のニュースを出す
-    data = {**({"news": short} if short or "news" in before else {}), "events": events}
+    data = {**({"news": short} if short or "news" in before else {}), "events": events, **({"notices": notices} if notices else {})}
     lists = ",\n".join(f'  "{k}": [' + ",".join("\n    " + json.dumps(n, ensure_ascii=False) for n in v) + ("\n  ]" if v else "]") for k, v in data.items())
     write(out, f"{HEAD}window.TEWATASHI_CMS = {{\n  \"seen\": {json.dumps(seen)},\n{lists}\n}};\n")
     if lost:

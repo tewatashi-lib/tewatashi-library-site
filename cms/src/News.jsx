@@ -4,7 +4,7 @@ import { cleanBlocks, draftOf, leadOf, MAX, newsId, parseBody, personOf, siteBlo
 import { Badge, EditBar, Inline, PersonPicker, Preview, STATUS, statusOf, useSmall, Zone } from './parts'
 import { addPhoto, usePhoto } from './photos'
 import Dialog from './Dialog'
-import Share, { copy } from './Share'
+import Share, { copy, SharedLinks } from './Share'
 import useDoc from './useDoc'
 
 const BlockEditor = lazy(() => import('./BlockEditor'))
@@ -51,6 +51,7 @@ export function NewsHome({ items, onOpen, say }) {
         : shown.map((n) => <Row key={n.id} item={n} status={statusOf(n)} onOpen={() => onOpen(n)} />)}
     </ul>
     {!first && !shown.length && <p className="ad-hint">あてはまる記事はありません。</p>}
+    <SharedLinks kind="news" say={say} />
   </main>
 }
 
@@ -168,7 +169,7 @@ export function NewsEditor({ item, live, onBack, onDone, onDirty, say }) {
     </div>
     {!small && <aside className="ad-side-right">{own && <section><h2>本文に足す</h2><div ref={setHost} /></section>}{panel}</aside>}
     {settings && <Dialog title="設定" onCancel={() => setSettings(false)}>{panel}<button type="button" className="ad-wide ad-go" onClick={() => setSettings(false)}>決める</button></Dialog>}
-    <EditBar doc={doc} item={item} words={WORDS} say={say} extra={extra} small={small} booking={timeOf(form)} preview={Boolean(preview)} onPreview={() => setPreview(preview ? null : siteBlocks(cleanBlocks(doc.blocks.current)))} onSettings={() => setSettings(true)} onBack={onBack} onDone={onDone} />
+    <EditBar doc={doc} item={item} words={WORDS} say={say} extra={extra} small={small} booking={timeOf(form)} preview={Boolean(preview)} onPreview={() => setPreview(preview ? null : siteBlocks(cleanBlocks(doc.blocks.current)))} onSettings={() => setSettings(true)} share={own && <Share doc={doc} say={say} />} onBack={onBack} onDone={onDone} />
   </div>
 }
 // LINEなどでリンクを送ったときの見え方。tools/update_cms.py の article_page、画像は tools/share_image.py と同じ中身

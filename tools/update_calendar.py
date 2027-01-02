@@ -282,11 +282,10 @@ def build(ics, today, known=()):
             if e["public"] and (not e["all_day"] or "貸出時間" in e["times"]):
                 span = used(e)
             span = e["times"].get("イベント時間", span)
-            event = {"title": title, "time": span}
+            # uid は、管理画面が同じ予定を見つけるためと、記事のアドレスのため。edited は、管理画面と、あとから直したほうを出すため
+            event = {"title": title, "time": span, "uid": e["uid"], "edited": e["edited"]}
             if e["public"]:
                 event["managed"] = True
-                event["uid"] = e["uid"]  # 管理画面が、カレンダーの同じ予定を直すため
-                event["edited"] = e["edited"]  # 管理画面と、あとから直したほうを出すため
                 if e["status"] is not None:
                     event["status"] = e["status"]
                 if e["today"]:
@@ -298,6 +297,21 @@ def build(ics, today, known=()):
             named[n] = len(shown) - 1
         if shown:
             day["events"] = shown
+        # 「公開：しない」の予定。名前は出さず、番号と時間と、直した時刻だけ。管理画面が、下書きの予定の日時が変わったことに気づくため
+        # 名前が「貸切」のまま「公開：する」になったもの（asked）と、くり返しの予定で、ほかの日から動かした回の元の日（from）も知らせる
+        kept = [
+            {
+                "uid": e["uid"],
+                "time": minutes(e),
+                "edited": e["edited"],
+                **({"asked": True} if e["public"] else {}),
+                **({"from": e["replaces"].date().isoformat()} if e["replaces"] and e["replaces"].date() != e["start"].date() else {}),
+            }
+            for e in rentals
+            if e["public"] is False or (e["public"] and not public_title(e["title"], True))
+        ]
+        if kept:
+            day["kept"] = kept
         # 「てわたしを借りる」で、予約を1件ずつ見せるため。名前を出せない予約は、時間だけにする
         uses = []
         for n, e in enumerate(rentals):

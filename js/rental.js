@@ -36,8 +36,10 @@ const RENT = (() => {
 })();
 
 (async () => {
-  await window.TEWATASHI_CALENDAR_LIVE; // 最新のカレンダーを確かめてから出す（js/calendar-fresh.js）
-  const calendar = window.TEWATASHI_CALENDAR || {};
+  // 最新のカレンダー（js/calendar-fresh.js）と、管理画面で下げた会・中止の会（js/live.js）を確かめてから出す
+  await Promise.all([window.TEWATASHI_CALENDAR_LIVE, Promise.race([window.TEWATASHI_LIVE, new Promise((r) => setTimeout(r, 3000))])]);
+  const { linkKey = () => '', withNotices = (days) => days } = window.TEWATASHI_POST || {}; // js/post.js
+  const calendar = withNotices(window.TEWATASHI_CALENDAR || {}, window.TEWATASHI_CMS?.notices);
   const WEEK = '日月火水木金土';
   const DAY = 864e5;
   const $ = (id) => document.getElementById(id);
@@ -197,7 +199,8 @@ const RENT = (() => {
             link.setAttribute('aria-haspopup', 'dialog');
             link.dataset.day = picked;
             link.dataset.n = u.event;
-          } else link.href = `calendar.html#event-${iso(picked)}-${u.event + 1}`;
+            if (event.uid) link.dataset.key = linkKey(event.uid);
+          } else link.href = `calendar.html#event-${iso(picked)}-${(event.uid && linkKey(event.uid)) || u.event + 1}`;
           line.firstChild.append(el('br'), link);
           if (event.time && String(event.time) !== String(x)) line.firstChild.append(el('small', '', `イベントは${span(event.time)}`));
         }

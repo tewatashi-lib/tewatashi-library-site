@@ -24,7 +24,7 @@ function PhotoBlock({ block, editor }) {
       onKeyDown={(e) => e.stopPropagation()} onChange={(e) => editor.updateBlock(block.id, { props: { caption: e.target.value } })} />
   </figure>
 }
-const photo = createReactBlockSpec({ type: 'photo', propSchema: { image: { default: '' }, caption: { default: '' }, w: { default: 0 }, h: { default: 0 } }, content: 'none' }, { render: PhotoBlock })
+const photo = createReactBlockSpec({ type: 'photo', propSchema: { image: { default: '' }, caption: { default: '' }, w: { default: 0 }, h: { default: 0 }, no: { default: 0 } }, content: 'none' }, { render: PhotoBlock })
 const editCard = new WeakMap() // エディタごとの、リンクカードの窓
 const card = createReactBlockSpec({ type: 'card', propSchema: { url: { default: '' }, title: { default: '' }, text: { default: '' }, image: { default: '' } }, content: 'none' }, {
   render: ({ block, editor }) => {

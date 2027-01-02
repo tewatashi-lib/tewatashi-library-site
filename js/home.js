@@ -1,6 +1,8 @@
 // トップと「開館日・イベント」：映像、開館日のカレンダーと本棚、てわたし便り。ページにないものは飛ばす。
 // 「てわたしを借りる」では、イベントの紹介の窓だけを使う
 const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, ASK } = window.TEWATASHI_POST; // js/post.js
+// ブラウザに前の js/post.js が残っているあいだも、ページが止まらないようにする
+const { keepMerge, linkKey = () => '', withNotices = (days) => days } = window.TEWATASHI_POST;
 
 // ---- 映像：見えているあいだだけ、音なしで流す。動きを減らす設定の人には自動で流さない
 (() => {
@@ -22,6 +24,14 @@ const { esc, outside, blocksHtml, newsRow, readNote, writeNote, oneLine, tidy, A
     { threshold: 0.35 },
   ).observe(film);
 })();
+
+// ---- 公開前の確認用のページ（calendar.html?preview=番号）。管理画面で作ったリンクを知っている人だけが見られる
+// item は、読めたら中身、止めたリンクなら null、読めなければ 'error'。まだなら undefined
+const CHECK = document.querySelector('#next-label') && document.querySelector('#event-sheet') && new URLSearchParams(location.search).has('preview') ? { item: undefined, started: false } : null;
+if (CHECK) {
+  document.title = '確認用のページ｜北習志野てわたし図書館';
+  if (!document.querySelector('meta[name="robots"]')) document.head.insertAdjacentHTML('beforeend', '<meta name="robots" content="noindex">');
+}
 
 // ---- てわたし便り。管理画面で公開したもの（js/cms-data.js）を出す。まだないあいだは、js/data.js のもの
 const NEWS_MAX = 4; // 目次に並べる数。全部は news.html に並ぶ
@@ -56,7 +66,9 @@ const showShelf = () => {
   const label = (x) => `${month(x)}月${date(x)}日`;
   const fullLabel = (x) => `${label(x)}（${WEEK[weekday(x)]}）`;
   // Googleカレンダーから取りこんだ日は、その内容を使う。取りこみのない日は data.js の曜日で決める
-  const calendar = window.TEWATASHI_CALENDAR || {};
+  // 管理画面で下書きに戻した会と、中止の会（notices）は、カレンダーの更新を待たずに重ねる
+  const notices = window.TEWATASHI_CMS?.notices || [];
+  const calendar = withNotices(window.TEWATASHI_CALENDAR || {}, notices);
   const isOpen = (x) => {
     if (data.closed.includes(iso(x))) return false;
     if (data.opened.includes(iso(x))) return true;
@@ -76,11 +88,19 @@ const showShelf = () => {
   // names は同じ会かどうかを比べる名前、base は js/event-data.js の match
   const sameName = (title) => title.normalize('NFKC').toLowerCase().replace(/第\d+回|vol\.?\s*\d+|\s+/g, '');
   const cmsEvents = window.TEWATASHI_CMS?.events || [];
+  // 管理画面で作った、まだ出していない会（サイトでは、いつも空）。名前の一部が同じだけの、別の会の紹介は使わない
+  const made = new Set(notices.filter((e) => e.made && e.event).map((e) => sameName(e.event.title)));
+  if (made.size) Object.values(calendar).forEach((d) => d.events?.forEach((e) => !e.notice?.made && made.delete(sameName(e.title))));
+  const fileOf = (title) => {
+    const file = fileInfoOf(title);
+    return file && made.has(sameName(title)) && sameName(file.match) !== sameName(title) ? undefined : file;
+  };
   const merged = new Map();
   const infoOf = (title) => {
-    const file = fileInfoOf(title);
+    let file = fileOf(title);
     const own = cmsEvents.find((e) => e.names.includes(sameName(title))) || (file && cmsEvents.find((e) => e.base === file.match));
     if (!own) return file;
+    if (!own.base) file = undefined; // 名前で見つかった、その会だけの紹介
     if (!merged.has(own)) {
       const dates = {};
       Object.entries(file?.dates || {}).forEach(([day, d]) => d.time && (dates[day] = { time: d.time }));
@@ -99,7 +119,11 @@ const showShelf = () => {
       return {
         title: e.title,
         time: e.time ? span(e.time) : theDay?.time || '時間はお問い合わせください',
-        status: first ? e.status : theDay?.status,
+        status: e.state === 'cancelled' ? '中止になりました' : first ? e.status : theDay?.status,
+        state: e.state || '', // サイトでは、中止の会だけ 'cancelled'。管理画面では、下書きの 'draft' も
+        notice: e.notice,
+        minutes: e.time || null,
+        key: e.uid ? linkKey(e.uid) : '', // 記事のアドレスになる
         today: first ? e.today : '', // この日のお知らせ
         managed: e.managed, // 「公開：する」で書いた予定
         edited: e.edited, // カレンダーで最後に直した時刻（秒）
@@ -112,6 +136,8 @@ const showShelf = () => {
     }),
     ...data.events.filter((e) => e.date === iso(x)),
   ];
+  const liveOf = (x) => eventsOf(x).filter((e) => !e.state); // 中止と下書きをのぞく
+  const nameOf = (e) => (e.state === 'cancelled' ? `${e.title}（中止）` : e.title);
   // x 以降で、いちばん近い開館日。90日先まで探す
   const nextOpen = (x) => {
     for (let i = 0; i < 90; i++) if (isOpen(x + i * DAY)) return fullLabel(x + i * DAY);
@@ -179,7 +205,7 @@ const showShelf = () => {
 
   // イベントのある日も、参加しない人が入りにくくならないように、開館日にはかならず添える
   const WELCOME = 'イベントに参加しなくても、いつもどおり入れます。本を\u2060読むだけでも、どうぞ。'; // \u2060 は、ここで改行させない印
-  const welcomeOf = (x) => (isOpen(x) && eventsOf(x).length ? WELCOME : '');
+  const welcomeOf = (x, has = liveOf(x).length) => (isOpen(x) && has ? WELCOME : '');
 
   // ---- イベントの紹介。ブロックを上から順に並べて、記事にする
   const sheet = $('event-sheet');
@@ -198,6 +224,11 @@ const showShelf = () => {
     // 管理画面で直すと、カレンダーの説明も同じ文章になる。文章が同じあいだは、写真や太字の入った管理画面のほうを出す
     const same = () => writeNote(info.own.blocks, info.own.buttons) === tidy(event.note);
     if (info?.own && (!(event.first && event.note) || same())) return { own: true, written: true, blocks: info.own.blocks, buttons: info.own.buttons.length ? info.own.buttons : ask };
+    // 管理画面で書いたあとに、カレンダーで文章が直された。直された段落だけを取りこみ、写真・動画・リンクなどは残す
+    if (info?.own && keepMerge) {
+      const { blocks, buttons, kept, unknown } = keepMerge(info.own.blocks, info.own.buttons, event.note);
+      return { written: true, blocks, buttons: buttons.length ? buttons : ask, kept, unknown };
+    }
     const note = event.note ? readNote(event.note) : null;
     return {
       written: Boolean(note || info?.blocks),
@@ -214,18 +245,17 @@ const showShelf = () => {
     return allDays.flatMap((day) =>
       eventsOf(day)
         .map((e, i) => ({ day, i, e }))
-        .filter(({ e }) => day !== x && (info.match ? infoOf(e.title) === info : e.title === event.title)),
+        .filter(({ e }) => day !== x && !e.state && (info.match ? infoOf(e.title) === info : e.title === event.title)),
     );
   };
+  const SOON = ['くわしい内容は、いま準備しています。', '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。'];
   const postBody = (x, n) => {
     const event = eventsOf(x)[n];
-    const post = postOf(event);
-    const blocks = [
+    const cancelled = event.state === 'cancelled';
+    const post = cancelled ? { written: true, blocks: [], buttons: [ASK] } : postOf(event);
+    const blocks = cancelled ? [{ type: 'note', text: 'この日の会は、中止になりました。' }] : [
       ...dayBlocks(x, event),
-      ...(post.written ? post.blocks : [
-        { type: 'text', text: event.text || 'くわしい内容は、いま準備しています。' },
-        { type: 'text', text: '知りたいことがあれば、図書館のInstagramに、メッセージで聞いてください。' },
-      ]),
+      ...(post.written ? post.blocks : [{ type: 'text', text: event.text || SOON[0] }, { type: 'text', text: SOON[1] }]),
     ];
     const others = othersOf(x, event);
     return `
@@ -236,18 +266,18 @@ ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(pos
   };
 
   // 窓を開く。上に切り絵、下に中身
-  const openSheet = (x, n, body) => {
-    sheet.className = `sheet tone-${toneOf(x)}`;
-    $('sheet-body').innerHTML = `<div class="post-cover">${personHtml(x, n)}</div><article class="post">${body}</article>`;
+  const openSheet = (x, n, body, look = { tone: toneOf(x), person: personHtml(x, n) }) => {
+    sheet.className = `sheet tone-${look.tone}`;
+    $('sheet-body').innerHTML = `<div class="post-cover">${look.person}</div><article class="post">${body}</article>`;
     if (!sheet.open) {
       // スマホの「戻る」で、窓だけを閉じられるようにする。記事のアドレスから直接来たときは足さない
-      if (!history.state?.sheet && !location.hash.startsWith('#event-')) history.pushState({ sheet: true }, '');
+      if (!CHECK && !history.state?.sheet && !location.hash.startsWith('#event-')) history.pushState({ sheet: true }, '');
       sheet.showModal();
     }
     $('sheet-body').scrollTop = 0;
   };
-  const hallOf = (x) =>
-    `<p class="post-hall"><b>${isOpen(x) ? `図書館は${span(hoursOf(x))}` : '図書館はお休みです'}</b>${welcomeOf(x)}</p>`;
+  const hallOf = (x, has) =>
+    `<p class="post-hall"><b>${isOpen(x) ? `図書館は${span(hoursOf(x))}` : '図書館はお休みです'}</b>${welcomeOf(x, has)}</p>`;
 
   const openPost = (x, n) => {
     const event = eventsOf(x)[n];
@@ -257,8 +287,27 @@ ${post.source ? `<p class="post-source">${esc(post.source.date)}の${outside(pos
 <h2 id="sheet-title">${esc(infoOf(event.title)?.title || event.title)}</h2>
 ${hallOf(x)}${postBody(x, n)}`);
     // 記事ごとにアドレスを持たせて、そのまま送れるようにする。「てわたしを借りる」の # は、画面の切り替えに使うので変えない
-    if (!onlySheet) history.replaceState(history.state, '', `#event-${iso(x)}-${n + 1}`);
+    if (!onlySheet) history.replaceState(history.state, '', `#event-${iso(x)}-${event.key || n + 1}`);
   };
+  // アドレスの最後の部分から、どの予定かを探す。前のアドレスの番号（その日の何番目か）でも開ける
+  const placeOf = (x, name) => {
+    if (/^\d{1,2}$/.test(name)) {
+      const order = eventsOf(x).map((_, n) => ({ x, n }));
+      // 下げた会があっても、残った会の番号がずれないようにする
+      notices.filter((e) => e.day === iso(x) && !e.event).sort((a, b) => a.n - b.n).forEach((e) => order.splice(e.n, 0, null));
+      return order[Number(name) - 1];
+    }
+    const has = (day) => eventsOf(day).findIndex((e) => e.key === name);
+    if (has(x) >= 0) return { x, n: has(x) };
+    if (notices.some((e) => e.day === iso(x) && linkKey(e.uid) === name)) return null;
+    // 日にちが変わった会は、新しい日を出す
+    const moved = allDays.find((day) => has(day) >= 0);
+    return moved === undefined ? null : { x: moved, n: has(moved) };
+  };
+  const openGone = (x) => openSheet(x, 0, `
+<h2 id="sheet-title">この会は、いま載せていません</h2>
+<p>日にちが変わったか、準備をしているところです。これからのイベントは、「開館日・イベント」で見られます。</p>
+<div class="post-foot">${outside(ASK.url, ASK.label, 'btn')}</div>`);
 
   // 管理画面（admin/）が、いま出ている内容を知るための入口。サイトでは使わない
   // カレンダーに、いま入っている内容
@@ -268,19 +317,28 @@ ${hallOf(x)}${postBody(x, n)}`);
     countOf: (x) => eventsOf(x).length,
     eventOf: (x, n) => {
       const event = eventsOf(x)[n];
-      const file = fileInfoOf(event.title);
+      const file = fileOf(event.title);
       const info = infoOf(event.title);
       const others = othersOf(x, event);
+      // 同じ日に、同じ紹介を使う会がもう1つあるか。othersOf は、ほかの日だけを見る
+      const twin = eventsOf(x).some((e, i) => i !== n && !e.state && (info?.match ? infoOf(e.title) === info : e.title === event.title));
       // 書き始めの内容。カレンダーの説明が出ている日は、それを入れておく
       const dates = { ...info?.dates };
       [{ day: x, e: event }, ...others].forEach(({ day, e }) => {
-        if (e.first) dates[iso(day)] = { status: e.status, blocks: dayBlocks(day, e) };
+        if (e.first) dates[iso(day)] = { status: e.saved.status, blocks: dayBlocks(day, e) }; // 「中止になりました」は、空きの言葉ではないので入れない
       });
       return {
-        x, n, day: iso(x), date: fullLabel(x), time: event.time, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
+        x, n, day: iso(x), date: fullLabel(x), time: event.time, minutes: event.minutes, key: event.key, state: event.state, notice: event.notice, name: event.title, heading: info?.title || event.title, hall: hallOf(x),
         managed: Boolean(event.managed), first: event.first, edited: event.edited || 0, ...calendarOf(event), base: file?.match || '', person: personOf(x, n), tone: toneOf(x), fixed: { person: info?.person || '', tone: info?.tone || '' },
-        post: postOf(event), dates, others: others.map(({ day, e }) => ({ day: iso(day), date: fullLabel(day), time: e.time, name: e.title, managed: Boolean(e.managed), ...calendarOf(e) })),
+        post: postOf(event), dates, twin, others: others.map(({ day, i, e }) => ({ day: iso(day), n: i, key: e.key, date: fullLabel(day), time: e.time, minutes: e.minutes, name: e.title, managed: Boolean(e.managed), edited: e.edited || 0, ...calendarOf(e) })),
       };
+    },
+    // 一覧（これから130日）に出ない日の下書きも探せるようにする
+    placeOfNotice: (id) => {
+      const notice = notices.find((e) => e.id === id);
+      const x = notice && Date.parse(notice.day);
+      const n = notice ? eventsOf(x).findIndex((e) => e.notice?.id === id) : -1;
+      return n < 0 ? null : { x, n };
     },
   };
 
@@ -310,7 +368,9 @@ ${hallOf(x)}${postBody(x, n)}`);
     const button = click.target.closest('[data-day]');
     if (!button) return;
     const x = Number(button.dataset.day);
-    if (button.dataset.n) openPost(x, Number(button.dataset.n));
+    const place = button.dataset.key && placeOf(x, button.dataset.key); // 「てわたしを借りる」から
+    if (place) openPost(place.x, place.n);
+    else if (button.dataset.n) openPost(x, Number(button.dataset.n));
     else openDay(x);
   }, { signal });
   // 記事の外側を押しても閉じる
@@ -328,11 +388,47 @@ ${hallOf(x)}${postBody(x, n)}`);
   $('sheet-close').addEventListener('click', () => sheet.close(), { signal });
 
   const openFromHash = () => {
-    const link = location.hash.match(/^#event-(\d{4}-\d\d-\d\d)-(\d+)$/);
-    if (link) openPost(Date.parse(link[1]), Number(link[2]) - 1);
+    const link = location.hash.match(/^#event-(\d{4}-\d\d-\d\d)-(\w+)$/);
+    const x = link ? Date.parse(link[1]) : NaN;
+    if (Number.isNaN(x)) return;
+    const place = placeOf(x, link[2]);
+    if (place) openPost(place.x, place.n);
+    else if (x >= today) openGone(x);
   };
   window.addEventListener('hashchange', openFromHash, { signal });
-  openFromHash();
+  // 公開前の確認用。サイトに出したときと、同じ窓で見せる
+  const openCheck = () => {
+    const { item } = CHECK;
+    const x = item?.day ? Date.parse(item.day) : today;
+    const notice = (title, text) => openSheet(today, 0, `<h2 id="sheet-title">${title}</h2><p>${text}</p>`, { tone: 'plain', person: '<img class="person" src="assets/images/person-message.webp" alt="">' });
+    if (item === undefined) return notice('確認用のページを開いています', '');
+    if (item === 'error') return notice('読みこめませんでした', '通信を確かめて、開き直してください。');
+    if (!item?.day) return notice('このリンクは、いま使えません', '確認が終わったか、アドレスが変わったようです。');
+    const at = new Date(item.at * 1000 + 9 * 3600e3); // 日本の時刻
+    // いまサイトに出ている、同じ会。出ていれば「公開前」とは言わない
+    const same = allDays.flatMap((day) => eventsOf(day).map((e) => ({ day, e }))).filter(({ e }) => !e.state && (infoOf(e.title)?.title || e.title) === item.title);
+    const shown = same.some(({ day, e }) => day === x && (!item.key || e.key === item.key)), others = same.filter(({ day }) => day !== x);
+    openSheet(x, 0, `
+<p class="art-check">${shown ? '確認用のページです。いまサイトに出ている内容とは、ちがうことがあります。' : '公開前の確認用のページです。内容は変わることがあります。'}<span class="nb">（${at.getUTCMonth() + 1}月${at.getUTCDate()}日 ${clock(at.getUTCHours() * 60 + at.getUTCMinutes())}の内容）</span></p>
+<p class="post-date">${fullLabel(x)}　<span class="nb">${esc(item.time)}</span></p>
+<h2 id="sheet-title">${esc(item.title)}</h2>
+${hallOf(x, true)}
+${blocksHtml([...item.today, ...(item.blocks.length ? item.blocks : SOON.map((text) => ({ type: 'text', text })))])}
+<div class="post-foot">${(item.buttons.length ? item.buttons : [ASK]).map((b) => outside(b.url, b.label, 'btn')).join('')}<a class="btn sp-only" href="access.html">行き方を見る</a></div>
+${others.length ? `<h3>ほかの日</h3><ul class="post-days">${others.map(({ day, e }) => `<li>${fullLabel(day)}　${esc(e.time)}</li>`).join('')}</ul>` : ''}`, { tone: item.tone, person: `<img class="person" src="assets/images/person-${esc(item.person)}.webp" alt="">` });
+  };
+  if (!CHECK) openFromHash();
+  else if (CHECK.started) { // カレンダーが新しくなって、出し直したとき
+    CHECK.draw = openCheck;
+    if (CHECK.item && sheet.open) openCheck();
+  }
+  else {
+    Object.assign(CHECK, { started: true, draw: openCheck });
+    openCheck();
+    Promise.resolve(window.TEWATASHI_PREVIEW?.(new URLSearchParams(location.search).get('preview')))
+      .then((item) => { CHECK.item = item || null; }, () => { CHECK.item = 'error'; })
+      .then(() => CHECK.draw());
+  }
   if (onlySheet) return;
 
   // ---- トップ：1か月の開館日。「てわたしを借りる」の空いている日と同じ本棚（js/month-shelf.js）
@@ -349,7 +445,7 @@ ${hallOf(x)}${postBody(x, n)}`);
     };
     // 時間の決まっていないイベントは、開館時間に黄色い本を立てる
     const booksOf = (x) =>
-      eventsOf(x).map((e) => {
+      liveOf(x).map((e) => {
         const time = minutesOf(e.time);
         return time ? [time, 'vac-busy'] : [hoursOf(x), 'vac-hold'];
       });
@@ -383,7 +479,7 @@ ${hallOf(x)}${postBody(x, n)}`);
           library: isOpen(x),
           tag: isOpen(x) ? '開館' : '',
           books: booksOf(x),
-          label: `${fullLabel(x)} ${x < today ? '終わった日' : [isOpen(x) ? `開館 ${span(hoursOf(x))}` : 'お休み', ...eventsOf(x).map((e) => e.title)].join('。')}`,
+          label: `${fullLabel(x)} ${x < today ? '終わった日' : [isOpen(x) ? `開館 ${span(hoursOf(x))}` : 'お休み', ...eventsOf(x).map(nameOf)].join('。')}`,
         }),
         onPick: (x) => {
           picked = x;
@@ -507,7 +603,7 @@ ${hallOf(x)}${postBody(x, n)}`);
         w: WEEK[weekday(x)],
         cls: `bk tone-${events.length ? tones[keyOf(x)] : 'plain'}`,
         label: open ? '開館' : 'イベント',
-        titles: !events.length ? [`${clock(hours[0])}から${clock(hours[1])}`] : events.length > 2 ? [events[0].title, `ほか${events.length - 1}つ`] : events.map((e) => e.title),
+        titles: !events.length ? [`${clock(hours[0])}から${clock(hours[1])}`] : events.length > 2 ? [nameOf(events[0]), `ほか${events.length - 1}つ`] : events.map(nameOf),
         list: events,
         x,
       };
@@ -523,7 +619,7 @@ ${hallOf(x)}${postBody(x, n)}`);
     return t ? `<i>${t[1]}:${(t[2] || '0').padStart(2, '0')}〜</i><i>${t[3]}:${(t[4] || '0').padStart(2, '0')}</i>` : '<i>時間は</i><i>確認中</i>';
   };
   const bookHtml = (b) => `
-<li class="${b.cls}"><button type="button" class="spn" aria-haspopup="dialog" data-day="${b.x}" aria-label="${esc(`${b.full} ${[b.label, ...b.list.map((e) => `${e.title} ${e.time}`)].join('、')}`)}">
+<li class="${b.cls}"><button type="button" class="spn" aria-haspopup="dialog" data-day="${b.x}" aria-label="${esc(`${b.full} ${[b.label, ...b.list.map((e) => `${nameOf(e)} ${e.time}`)].join('、')}`)}">
 <span class="title">${b.titles.map((t) => `<span>${t.split(/(\d+)/).map((c, k) => (k % 2 ? `<span class="tcy">${c}</span>` : esc(c))).join('')}</span>`).join('')}</span><span class="call"><span class="call-day"><b>${b.m}/${b.d}</b>${b.w}</span>${b.list.slice(0, 2).map((e) => `<small>${timeHtml(e.time)}</small>`).join('')}</span></button></li>`;
 
   const render = () => {
