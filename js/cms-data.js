@@ -11,5 +11,8 @@ window.TEWATASHI_CMS = {
     {"id": "1b14d418f7ed5d8c9ce2", "names": ["こころのほけんしつ"], "base": "", "tone": "", "person": "hello", "blocks": [], "buttons": [{"label": "Instagramで聞いてみる", "url": "https://ig.me/m/kitanarashino.tewatashi.lib"}], "days": {}, "at": 1798559728},
     {"id": "6d09d2e5ce1a13bb7c68", "names": ["新年会"], "base": "", "tone": "", "person": "", "blocks": [{"type": "text", "text": "誰でも参加できます。お気軽にどうぞ。"}, {"type": "facts", "items": [["参加費", "1,000円"], ["定員", "15名ほど"]]}, {"type": "text", "text": "申し込みは、北習志野てわたし図書館のInstagram DMからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/kitanarashino.tewatashi.lib"}], "days": {}, "at": 1798565429},
     {"id": "47af78d9eb80afc63494", "names": ["日本語リトミック(スマイルリトミック)"], "base": "", "tone": "", "person": "", "blocks": [{"type": "facts", "items": [["イベント時間", "①10:00〜10:40 ②10:50〜11:30"]]}, {"type": "text", "text": "音楽で育む、親子のあたたかな時間～「できた！」の笑顔が「やってみたい！」の勇気になる。"}, {"type": "text", "text": "申し込みは、スマイルリトミックのInstagramからお願いします。"}], "buttons": [{"label": "申し込み", "url": "https://www.instagram.com/smile.rythmique?avpt=bzYzZmpzbG55Zjdm"}], "days": {}, "at": 1798867878}
+  ],
+  "notices": [
+    {"uid": "t680a73833b2efb8061c0@google.com", "day": "2027-01-09", "series": false, "held": true, "n": 99, "at": 1798887290}
   ]
 };
